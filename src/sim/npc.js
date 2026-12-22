@@ -279,7 +279,7 @@ export class Crowd {
   step(dt) {
     if (!this.time && this.count) { this.time = 1e-6; return; } if (this.count && !this.ready) { this.ready = true; this.populate(); } // лучи работают только после первого шага физики
     this.time += dt; this.fr++; this.nsp = 420; this.view = this.g.war?.fpv ? this.g.war.fpv.p : this.g.pp; for (const n of [...this.list]) { if (n.jets?.length) this.stepJets(n, dt); if (!n.dead) { this.stepLive(n, dt); if (n.dead) continue; if (n.bodies) this.stepRag(n, dt); } else if (n.bodies) this.stepRag(n, dt); }
-    this.spawnT -= dt; if (this.count && this.spawnT <= 0) { this.spawnT = 1.6; const live = this.list.filter((n) => !n.dead).length; if (live < this.count * .8 && this.time - (this.last ?? -99) > 9) { const e = this.N.filter((n) => n.end && Math.hypot(n.x - this.g.pp[0], n.z - this.g.pp[2]) > 48), s = e[Math.floor(this.rnd() * e.length)]; if (s && !this.g.war) { const n = this.add([s.x, .2, s.z]); n.from = s; this.walkTo(n, s.to[0]); } } }
+    this.spawnT -= dt; if (this.count && this.spawnT <= 0) { this.spawnT = 1.6; const live = this.list.filter((n) => !n.dead).length; if (live < this.count * .8 && this.time - (this.last ?? -99) > 9) { const e = this.N.filter((n) => n.end && Math.hypot(n.x - this.g.pp[0], n.z - this.g.pp[2]) > 48), s = e[Math.floor(this.rnd() * e.length)]; if (s && (!this.g.war || this.g.war.sand)) { const n = this.add([s.x, .2, s.z]); n.from = s; this.walkTo(n, s.to[0]); } } }
   }
   // снимок: id, маска ячеек, затем по 7 чисел на ячейку
   flush() {

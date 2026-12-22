@@ -25,7 +25,7 @@ export class Game {
     this.pb = W.w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(s[0], s[1], s[2]));
     this.pc = W.w.createCollider(R.ColliderDesc.capsule(0.5, 0.35).setCollisionGroups(GROUPS.player).setFriction(0), this.pb);
     this.cc = W.w.createCharacterController(0.03); this.cc.enableAutostep(0.45, 0.15, true); this.cc.enableSnapToGround(0.35); this.cc.setMaxSlopeClimbAngle(0.95); this.cc.setMinSlopeSlideAngle(1.1); this.cc.setApplyImpulsesToDynamicBodies(true); this.cc.setCharacterMass(90);
-    this.pp = [...s]; this.pv = [0, 0, 0]; this.vy = 0; this.ground = false; this.inp = {}; if (cfg.people) this.crowd = new Crowd(this, cfg.people, cfg.npc ?? 22); if (cfg.war && this.crowd) this.war = new War(this, cfg.war);
+    this.pp = [...s]; this.pv = [0, 0, 0]; this.vy = 0; this.ground = false; this.inp = {}; if (cfg.people) this.crowd = new Crowd(this, cfg.people, cfg.npc ?? 22); this.war = new War(this, cfg.war && this.crowd ? cfg.war : { sand: true });
   }
   // ---------- машины ----------
   initProps(cars) {
@@ -85,7 +85,7 @@ export class Game {
     else if (m.t === 'npc') { const n = this.crowd?.add(m.p, m.type); if (n) { n.yaw = m.yaw || 0; n.mode = 'idle'; n.at = 1e9; n.hp = m.hp ?? 100; n.calmOnly = true; } } // поставить жителя (для проверок)
     else if (m.t === 'detonate') { this.charges.forEach((c, i) => { if (!c.fuse) c.fuse = 0.02 + i * 0.09; }); W.events.push({ t: 'click', p: this.pp }); }
     else if (m.t === 'ball') this.swing(m.o, m.d, m.k || 1);
-    else if (m.t === 'opts') { W.maxBodies = Math.round(m.maxBodies * (this.war ? .7 : 1)); }
+    else if (m.t === 'opts') { W.maxBodies = Math.round(m.maxBodies * (this.war && !this.war.sand ? .7 : 1)); }
     else if (m.t === 'boom') W.explode(m.p, m.d || [0, 0, 0], m.E || 110000);
   }
   ray(o, d, max, g = RAYG) {
