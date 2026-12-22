@@ -1,0 +1,5 @@
+import R from '@dimforge/rapier3d-simd-compat'; import { Game } from '../src/sim/game.js';
+await R.init(); const g = new Game(R, { level: 'all', maxBodies: 600 }), W = g.W, id = +process.argv[2], pts = process.argv[3].split(';').map((s) => s.split(',').map(Number)); W.flush(); const b = [...W.buildings.values()].find((x) => x.id === id); let k = 0;
+for (let f = 0; f < 60 * 5; f++) { if (f % 5 === 0 && k < pts.length) { const p = pts[k++]; g.queue.push({ t: 'boom', p: [p[0], 1.3, p[1]], E: 190000 }); } g.tick(1 / 60, 1, {});
+  if (f % 25 === 24) { const S = b.S, m = S.eval(), h = S.bonds.filter((x) => x.r > 1 && !x.gone).length; console.log(f, 'act', b.act, 'dirty', b.dirty, 'judged', b.judged, 'it', S.it, 'res', S.res.toExponential(1), 'max', m.toFixed(1), 'hot', h, 'N', S.N, 'jobs', W.jobs.length, 'low', [...b.ps].filter((p) => p.bb[1] < .3 && p.bb[4] > 2.4).length); } }
+const S = b.S; S.build([...b.ps]); S.iterate(3000); console.log('полная сходимость: max', S.eval().toFixed(2), 'hot', S.bonds.filter((x) => x.r > 1).length, 'it', S.it, S.res); process.exit(0);

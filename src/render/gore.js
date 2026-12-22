@@ -1,0 +1,41 @@
+// Раны и срезы на телах: шейдер (пулевые отверстия, порезы, пропитка одежды, потёки) и геометрия торца среза с костью, мышцами и жиром.
+export const NW = 56, NC = 8;
+export const GORE = /* glsl */`uniform vec4 uW[${NW}], uX[${NW}], uY[${NW}], uC[${NC * 2}]; uniform float uT; uniform vec2 uNn; varying vec3 vNb; float gWet; float gBump; float gFl;
+  float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); } float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+  vec3 vor(vec2 x){ vec2 n=floor(x),f=fract(x); float a=9.,b=9.,id=0.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 g=vec2(float(i),float(j)); float k=h3(vec3(n+g,1.)); vec2 o=g+vec2(k,h3(vec3(n+g,5.)))*.85-f; float d=dot(o,o); if(d<a){ b=a; a=d; id=k; } else if(d<b) b=d; } return vec3(sqrt(a),sqrt(b)-sqrt(a),id); }
+  // кровь и раны на поверхности: c — цвет, cl — одежда (1) или кожа (0)
+  void wounds(inout vec3 c, float cl, float ns, float nl){ gWet=0.; gBump=0.; gFl=0.; float b=0., thick=0.;
+    for(int i=0;i<${NW};i++){ if(float(i)>=uNn.x) break; vec4 W=uW[i], X=uX[i], Y=uY[i]; vec3 q=vB-W.xyz; float d=length(q), age=max(0.,uT-Y.w), gr=1.-exp(-age*.11), r=W.w; if(d>.62) continue;
+      float al=dot(q,Y.xyz); vec3 pv=q-Y.xyz*al; float k=X.w;
+      if(k>1.5&&k<2.5){ // порез
+        vec3 g=normalize(X.xyz-vNb*dot(X.xyz,vNb)+1e-5), sd=cross(g,vNb); float a=dot(q,g), e=dot(q,sd), u=a/r; float w=.0135*sqrt(max(0.,1.-u*u))*(.8+.4*ns); float in1=smoothstep(w,w*.82,abs(e))*step(abs(u),1.)*step(d,r*1.25);
+        float R=.018+.03*gr*(cl*.8+.35), bd=max(0.,abs(e)-w)+max(0.,abs(a)-r)*1.2; b=max(b,smoothstep(R,R*.45,bd+(nl-.5)*.022)*step(d,r*1.6));
+        float ac=dot(q,normalize(g-Y.xyz*dot(g,Y.xyz)+1e-5)), rv=n3(vec3(ac*95.,float(i)*7.,2.)), L=(.05+.34*gr*rv)*(1.-.35*cl)*smoothstep(1.02,.8,abs(ac)/r); b=max(b,step(0.,al)*smoothstep(L,L*.75,al)*smoothstep(.42,.6,rv+(ns-.5)*.2)*step(length(pv-g*dot(pv,g)),.11));
+        if(in1>0.){ float t=abs(e)/max(w,1e-4); vec3 fl=mix(vec3(.05,.002,.002),mix(vec3(.30,.018,.014),vec3(.44,.05,.035),ns),smoothstep(.1,.75,t)); fl=mix(fl,vec3(.62,.36,.18),smoothstep(.80,.93,t+ns*.06)*.7); c=mix(c,fl,in1); gFl=max(gFl,in1); gBump-=.007*in1*smoothstep(1.,.2,t)-.002*in1*ns; }
+      } else { float cr=k<.5?1.:k<1.5?1.15:1.; vec3 q2=q/r; float dn=d*(1.+(nl-.5)*(k<.5?.25:.9)), core=smoothstep(r*cr*1.08,r*cr*.8,dn); float R=k<.5?r*2.2+gr*(cl>.5?.060:.016):k<1.5?r*2.4+gr*(cl>.5?.10:.035):r*1.35+gr*.05; float dd=d*(1.+(nl-.5)*.75+(ns-.5)*.35); if(k>2.5) dd=d*(1.+(nl-.5)*1.3); b=max(b,smoothstep(R,R*mix(.55,.86,cl),dd));
+        vec3 cx=normalize(cross(Y.xyz,vNb)+1e-5); float lat=dot(pv,cx); for(int j=0;j<3;j++){ if(j==1&&k<.5&&cl>.5) break; float fj=float(j), of=(fj-1.)*r*1.1*step(.5,k)+(n3(vec3(al*24.,fj*3.,float(i)))-.5)*.022*smoothstep(0.,.05,al), L=(.04+(.30-.07*fj)*gr*(.5+h3(vec3(float(i),fj,3.))))*(1.-.45*cl), wd=(.0036+.003*h3(vec3(fj,float(i),1.)))*(1.+cl*.9)*(1.+.6*smoothstep(L*.75,L*.97,al)); b=max(b,step(0.,al)*smoothstep(L,L*.965,al)*smoothstep(wd,wd*.55,abs(lat-of))*step(dot(pv,pv)-lat*lat,.01)); }
+        if(k<.5){ float ring=smoothstep(r*2.1,r*1.2,d)*(1.-core); c=mix(c,vec3(.10,.012,.010),ring*(1.-cl)*.75); c=mix(c,vec3(.012,.001,.001),core); gBump+=.0012*ring-.004*core; gFl=max(gFl,core); }
+        else if(k<1.5){ vec3 fl=mix(vec3(.03,.001,.001),vec3(.40,.035,.025),smoothstep(r*.25,r*.95,dn)*(.5+ns*.6)); c=mix(c,fl,core); gFl=max(gFl,core); gBump+=.003*smoothstep(r*1.9,r,d)*(1.-core)-.004*core*(1.-ns*.5); }
+        else { float raw=smoothstep(r*.95,r*.5,d*(1.+(nl-.5)*1.7)); c=mix(c,c*vec3(.62,.36,.40),smoothstep(r*1.8,r*.6,d)*(1.-cl)*.7); c=mix(c,mix(vec3(.24,.012,.010),vec3(.42,.06,.045),ns),raw); gFl=max(gFl,raw); } } }
+    for(int i=0;i<${NC};i++){ if(float(i)>=uNn.y) break; vec4 P=uC[i*2],N=uC[i*2+1]; vec3 q=vB-P.xyz; float l=length(q); if(l>P.w*2.6) continue; float d=dot(q,N.xyz), s=length(q-N.xyz*d); if(s>P.w) continue; float age=max(0.,uT-N.w), gr=1.-exp(-age*.35), st=n3((q-N.xyz*d)*62.+float(i))*.5+n3((q-N.xyz*d)*140.+float(i))*.3+ns*.2; st=smoothstep(.25,.8,st); d=abs(d); float R=.02+.13*gr*st*st+.035*cl*gr; b=max(b,smoothstep(R,R*.6,d+(ns-.5)*.02)); if(d<.0035) c=mix(c,vec3(.45,.14,.09),.6); }
+    vec3 wc=cl>.5?mix(c*vec3(.16,.03,.03),vec3(.062,.0026,.0021),.75):mix(vec3(.150,.0050,.0034),vec3(.062,.0018,.0014),nl); thick=b*(1.-gFl); c=mix(c,wc,thick*mix(.93,.96,cl)); gWet=max(b,gFl); }
+  // торец среза: t 6 — одна кость, 7 — две, 8 — шея, 9 — пояс
+  vec3 capCol(vec2 p, float t, out float rough, out float hgt){ float r=length(p), n=n3(vec3(p*9.,3.)), f=n3(vec3(p*34.,7.)); vec3 v=vor(p*(t>8.5?6.5:5.)+n*.7); float fas=smoothstep(.13,.02,v.y);
+    vec3 m=mix(vec3(.20,.010,.009),vec3(.40,.034,.026),v.z)*(.72+.5*f); m=mix(m,vec3(.55,.24,.17),fas*.55); hgt=.55-.5*v.x*v.x-fas*.18+f*.06; rough=.24;
+    float fat=smoothstep(t>8.5?.80:.84,t>8.5?.86:.90,r+(n-.5)*.10); m=mix(m,vec3(.42,.20,.075)*(.55+.6*n3(vec3(p*22.,1.))),fat*.85); m=mix(m,vec3(.30,.09,.06),smoothstep(.95,.98,r)); hgt=mix(hgt,.42+f*.15,fat);
+    float bn=0.,mr=0.; vec2 q; if(t<6.5){ q=p-vec2(.03,.02); float d=length(q)*(1.+.05*sin(atan(q.y,q.x)*3.)); bn=smoothstep(.29,.27,d); mr=smoothstep(.17,.14,d+f*.02); }
+    else if(t<7.5){ float a=length(p-vec2(.30,.05)), b=length((p+vec2(.32,.02))*vec2(1.,1.15)); bn=max(smoothstep(.215,.195,a),smoothstep(.185,.165,b)); mr=max(smoothstep(.12,.095,a+f*.02),smoothstep(.09,.07,b+f*.02)); }
+    else { float y0=t>8.5?-.52:-.34, k=t>8.5?.72:1.; q=(p-vec2(0.,y0))/k; float body=length(q*vec2(.85,1.05)), can=length(q+vec2(0.,.36)), sp=length((q+vec2(0.,.62))*vec2(1.9,1.)); bn=max(max(smoothstep(.31,.29,body),smoothstep(.20,.18,can)),smoothstep(.26,.24,sp)); mr=smoothstep(.27,.22,body+f*.05)*.55; float cord=smoothstep(.115,.095,can); m=mix(m,vec3(.75,.60,.46),0.);
+      if(t<8.5){ q=p-vec2(0.,.36); float tr=length(q); m=mix(m,vec3(.62,.42,.34),smoothstep(.235,.215,tr)); m=mix(m,vec3(.012,.001,.001),smoothstep(.165,.145,tr)); hgt=mix(hgt,.05,smoothstep(.165,.145,tr)); q=(p-vec2(0.,.06))*vec2(.7,1.6); m=mix(m,vec3(.36,.10,.09),smoothstep(.15,.12,length(q))); for(int s=-1;s<=1;s+=2){ float a=length(p-vec2(.40*float(s),.24)); m=mix(m,vec3(.52,.16,.12),smoothstep(.085,.075,a)); m=mix(m,vec3(.02,.001,.001),smoothstep(.055,.045,a)); } }
+      else { float in1=smoothstep(.70,.64,length((p-vec2(0.,.16))*vec2(.95,1.25))); vec2 g=(p-vec2(0.,.16))*3.1; g+=.55*vec2(sin(g.y*1.7+1.),cos(g.x*1.9)); float tb=abs(fract(g.y*.62+.25*sin(g.x*1.3))-.5)*2.; vec3 gt=mix(vec3(.20,.035,.03),vec3(.58,.26,.20),smoothstep(.95,.25,tb))*(.8+.3*n); m=mix(m,gt,in1*(1.-bn)); hgt=mix(hgt,1.-tb*tb,in1*(1.-bn)); rough=mix(rough,.16,in1); }
+      m=mix(m,mix(vec3(.70,.55,.38),vec3(.42,.12,.08),mr),bn); m=mix(m,vec3(.72,.58,.44),cord*bn); hgt=mix(hgt,.8,bn); bn=0.; mr=0.; }
+    vec3 bc=mix(vec3(.58,.46,.31),vec3(.30,.045,.03)+vec3(.12,.05,.02)*f,mr); m=mix(m,bc,bn); hgt=mix(hgt,mix(.95,.5,mr),bn); rough=mix(rough,.38,bn*(1.-mr));
+    float bl=smoothstep(.52,.72,n3(vec3(p*3.6,uT*.02+4.))*.7+n*.35); m=mix(m,vec3(.15,.0035,.0025),bl*.82); rough=mix(rough,.12,bl); hgt=mix(hgt,.6,bl*.5); return m; }`;
+
+// торец: R — контур (K точек), кольца со смещением по нормали. put(r, угол, смещение, наклон) кладёт вершину
+export const CAPR = [0, .10, .17, .22, .26, .29, .36, .46, .56, .66, .76, .85, .92, 1];
+export function capH(x, y, t) { // высота торца, метры
+  const r = Math.hypot(x, y), a = Math.atan2(y, x), D = (X, Y) => Math.hypot(x - X, y - Y), lump = Math.sin(x * 9 + 1) * Math.cos(y * 8 + 2) * .0022 + Math.sin(a * 5 + r * 7) * .0014; let h = lump * Math.min(1, (1 - r) * 5) - .003 * Math.exp(-(((r - .9) / .06) ** 2));
+  if (t === 6) { const d = D(.03, .02); if (d < .28) h = d < .15 ? .006 : .011; } else if (t === 7) { const a1 = D(.30, .05), b = D(-.32, -.02); if (a1 < .2) h = .009; else if (b < .175) h = .006; } else if (t === 8) { if (D(0, -.34) < .3) h = .008; if (D(0, .36) < .15) h = -.012; } else { if (D(0, -.52) < .22) h = .010; else if (D(0, .16) < .62) h = .006 + .006 * Math.sin(x * 11) * Math.cos(y * 9); }
+  return h;
+}

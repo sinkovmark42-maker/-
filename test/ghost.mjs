@@ -1,0 +1,9 @@
+// долгий обстрел: хватает ли места в буфере вершин и идентификаторов; что держит оставшиеся куски
+import R from '@dimforge/rapier3d-simd-compat'; import { Game } from '../src/sim/game.js';
+globalThis.window = globalThis; const { Batch } = await import('../src/render/chunks.js').catch((e) => (console.log(e.message), {}));
+await R.init(); const g = new Game(R, { level: 'all', maxBodies: 600 }), W = g.W; const VI = JSON.parse(process.argv[2] || '[1300000,2700000]'); const B = new Batch(...VI), G = new Batch(200000, 600000); let fail = 0, exh = 0;
+const app = (o) => { if (o.mesh) { const m = o.mesh, n = m.entries.length / 6; for (let i = 0; i < n; i++) { const e = Array.from(m.entries.subarray(i * 6, i * 6 + 6)); if (!(e[1] ? G : B).add(m, e)) fail++; } } for (const id of o.removed) { B.remove(id); G.remove(id); } };
+app(W.flush()); globalThis.B_ = B; console.log('старт: вершин', B.pv.top, 'индексов', B.pi.top); const fr = W.fracture.bind(W); W.fracture = (...a) => { const r = fr(...a); if (!r && W.free.length < 200) exh++; return r; };
+let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; const T = [[-27, -9, -4, -1, 27], [9.5, 29.5, -5, -1, 21], [9.5, 24.5, 5, 1, 12], [-30, -9, 4, 1, 13]];
+for (let i = 0; i < 160; i++) { const t = T[(i / 40) | 0], h = .8 + r() * t[4] * (i % 40 < 20 ? .4 : 1); g.queue.push({ t: 'fire', o: [t[0] + (t[1] - t[0]) * r(), h, t[2]], d: [0, 0, t[3]] }); for (let k = 0; k < 10; k++) { const o = g.tick(1 / 60, 1, {}); if (o.n) app(o); } if (i % 40 === 39) console.log(i + 1, 'ракет: вершин', B.pv.top, 'индексов', B.pi.top, 'отказов буфера', fail, 'свободных id', W.free.length, 'отказов раскола', exh, 'кусков', W.pieces.size, 'в буфере', B.slots.size + G.slots.size, 'занято', B.pv.used * 24, B.pi.used * 36, 'тел', W.bodies.size); }
+process.exit(0);

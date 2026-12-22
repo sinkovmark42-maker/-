@@ -1,0 +1,10 @@
+import R from '@dimforge/rapier3d-simd-compat';
+import { Game } from '../src/sim/game.js';
+await R.init(); const g = new Game(R, { level: 'all' }); g.W.flush();
+const run = (s, n) => { const ev = {}; let mx = 0, sum = 0, k = 0; for (let i = 0; i < s * 60; i++) { const o = g.tick(1 / 60, 1, { x: 0, z: 0, yaw: 0 }); if (!o.n) continue; mx = Math.max(mx, o.stats.ms); sum += o.stats.ms; k++; for (const e of o.events) ev[e.t] = (ev[e.t] || 0) + 1; } console.log(n, 'avg', (sum / k).toFixed(1), 'max', mx.toFixed(0), 'bodies', g.W.bodies.size, 'player', g.pp.map((x) => x.toFixed(1)).join(), JSON.stringify(ev)); };
+run(1, 'idle'); const S = (m) => g.queue.push(m);
+S({ t: 'melee', o: [15, 1.6, 8], d: [0, 0, 1] }); run(1, 'sledge brick');
+S({ t: 'ball', o: [0, 3, 0], d: [-.6, .15, -.78], k: 1 }); run(4, 'ball highrise'); console.log('ball at', JSON.stringify(g.crane.ball.translation()));
+S({ t: 'place', o: [35, 1.5, 8], d: [0.1, -.1, 1] }); S({ t: 'place', o: [15, 1.5, 8], d: [0, 0, 1] }); run(.3, 'place'); console.log('charges', g.charges.map((c) => [c.p.map((x) => x.toFixed(1)).join(), !!c.pc]));
+S({ t: 'detonate' }); run(3, 'detonate'); S({ t: 'boom', p: [14, .3, 3.3] }); run(4, 'car boom'); console.log('cars', g.props.map((p) => p.hp.toFixed(0) + (p.dead ? 'x' : '') + '@' + p.b.translation().y.toFixed(1)).join(' '));
+S({ t: 'fire', o: [30, 5, 0], d: [-.5, .1, -.86] }); run(3, 'rocket office'); process.exit(0);

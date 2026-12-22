@@ -1,0 +1,8 @@
+// нагрузка на процессор по пресетам во время обрушения (GPU здесь программный, поэтому FPS не показателен)
+import { createRequire } from 'node:module'; let pw; for (const b of ['/opt/', process.execPath + '/../../lib/node_modules/']) try { pw = createRequire(b)('playwright'); break; } catch {}
+const q = process.argv[2], b = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), pg = await b.newPage({ viewport: { width: 640, height: 360 } });
+let err = 0; pg.on('pageerror', (e) => { err++; console.log(e.message); });
+await pg.goto('http://localhost:8080/?test&q=' + q); await pg.waitForFunction('window.__ready', null, { timeout: 60000 });
+const run = (ms) => pg.evaluate(async (ms) => { const a = [], p = [], t = performance.now(); while (performance.now() - t < ms) { await new Promise((r) => setTimeout(r, 100)); a.push(G.cpu()); p.push(G.st.stats.ms || 0); } const s = (x) => (x.reduce((c, d) => c + d, 0) / x.length).toFixed(1); return `кадр JS ${s(a)} мс, шаг физики ${s(p)} (макс ${Math.max(...p).toFixed(0)}) мс, вызовов ${G.renderer.info.render.calls}, тел ${G.st.stats.bodies}`; }, ms);
+await pg.evaluate(() => { G.st.fly = true; G.st.pos.set(-2, 9, 8); G.st.yaw = .6; G.st.pitch = -.05; }); await pg.waitForTimeout(2500); console.log(q, 'покой:   ', await run(3000));
+await pg.evaluate(() => { let i = 0; for (const x of [-26.6, -22.3, -18]) for (const z of [-25, -20, -15, -9.7]) setTimeout(() => G.send({ t: 'boom', p: [x, 1.3, z], E: 190000 }), i++ * 90); }); console.log(q, 'обвал:   ', await run(9000), 'ошибок', err); await b.close();

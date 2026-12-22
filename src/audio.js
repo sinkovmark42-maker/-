@@ -1,0 +1,66 @@
+// Голоса, удары по телу и выстрелы — записи (CC0, assets/sounds.bin), остальное синтезируется при старте. Задержка = расстояние / 343 м/с, дальние звуки глуше.
+const R = Math.random;
+export class Audio3 {
+  constructor(cam) { this.cam = cam; this.ctx = null; this.vol = .8; this.ts = 1; this.vox = 0; this.last = {}; this.q = []; this.say = new Map(); }
+  load(ix, bin) { this.rec = { ix, bin }; if (this.ctx) this.decode(); }
+  decode() { const { ix, bin } = this.rec; this.rec = null; for (const k in ix) { const L = []; for (const [o, n] of ix[k]) this.ctx.decodeAudioData(bin.slice(o, o + n), (b) => { this.head(b); L.push(b); this.B[k] = L; }, () => 0); } }
+  head(b) { // сжатые записи начинаются с тишины: пропускаем её, иначе звук запаздывает
+    const d = b.getChannelData(0), n = Math.min(d.length, b.sampleRate * .15 | 0); let i = 0; while (i < n && Math.abs(d[i]) < .02) i++; b.off = i < n ? Math.max(0, i - 24) / b.sampleRate : 0; }
+  start() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const c = this.ctx = new AC({ latencyHint: 'interactive' }), sr = this.sr = c.sampleRate;
+    this.out = c.createGain(); this.out.gain.value = this.vol; const k = c.createDynamicsCompressor(); k.threshold.value = -14; k.ratio.value = 7; k.attack.value = .002; k.release.value = .28; this.out.connect(k); k.connect(c.destination);
+    const ir = c.createBuffer(2, sr * 2.4, sr); for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let l = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; l += ((R() * 2 - 1) - l) * (.5 * Math.exp(-t * 1.6) + .03); d[i] = l * Math.exp(-t * 2.6) * (t < .02 ? t / .02 : 1); } for (const e of [.09, .17, .31, .48]) { const o = (e + ch * .013) * sr | 0; for (let i = 0; i < 500; i++) d[o + i] += (R() - .5) * (1 - i / 500) * .5 * (1 - e); } }
+    this.rev = c.createConvolver(); this.rev.buffer = ir; const rg = c.createGain(); rg.gain.value = .55; this.rev.connect(rg); rg.connect(this.out);
+    const mk = (s, f) => { const b = c.createBuffer(1, sr * s | 0, sr), d = b.getChannelData(0); f(d, d.length); let m = 0; for (const x of d) m = Math.max(m, Math.abs(x)); for (let i = 0; i < d.length; i++) d[i] /= m || 1; return b; };
+    const T = 6.2832, lpn = (cut) => { let l = 0; return (f = cut) => (l += ((R() * 2 - 1) - l) * Math.min(1, f * T / sr)); };
+    const grains = (d, n, len, f0, f1, dec, env) => { for (let g = 0; g < n; g++) { const u = env ? env() : R(), o = u * (d.length - len) | 0, f = f0 + (f1 - f0) * R() * R(), a = R() ** 2, p = R() * 6; for (let i = 0; i < len; i++) { const t = i / sr; d[o + i] += Math.sin(T * f * t + p + 2 * Math.sin(T * f * 1.7 * t)) * Math.exp(-t * dec) * a; } } };
+    this.B = {
+      boom: [0, 1].map(() => mk(3.2, (d) => { const a = lpn(9000), b = lpn(200), e = lpn(60); let ph = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; ph += T * (26 + 62 * Math.exp(-t * 9)) / sr; const x = a(300 + 9000 * Math.exp(-t * 11)) * 1.9 * Math.exp(-t * 5.5) + b() * 4.2 * Math.exp(-t * 2.1) + e() * 7 * Math.exp(-t * 1.25) + Math.sin(ph) * 1.15 * Math.exp(-t * 3.6); d[i] = Math.tanh(x * 1.9); } })),
+      thud: [0, 1, 2].map((q) => mk(.7, (d) => { const a = lpn(500 + q * 260), f = 62 + q * 21; for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = a() * 3 * Math.exp(-t * 13) + Math.sin(T * f * t * (1 - t * .3)) * Math.exp(-t * 15) + a(3000) * .5 * Math.exp(-t * 60); } grains(d, 26, 900, 300, 2300, 90, () => .04 + R() * .6); })),
+      crack: [0, 1, 2].map(() => mk(.8, (d) => { const a = lpn(4200); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = a() * Math.exp(-t * 26) * 1.5; } grains(d, 46, 1100, 240, 3400, 70, () => R() ** 2 * .8); })),
+      glass: [0, 1, 2].map(() => mk(1.5, (d) => { const a = lpn(12000); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = a() * .5 * Math.exp(-t * 34); } grains(d, 90, 5200, 2300, 9200, 26, () => R() ** 2.2 * .85); })),
+      rumble: [mk(6, (d) => { const a = lpn(110), b = lpn(900), e = lpn(2.5); for (let i = 0; i < d.length; i++) { const t = i / sr, v = Math.min(1, t * 3) * Math.exp(-Math.max(0, t - 1.6) * .75); d[i] = Math.tanh((a() * 6 + b() * 1.1) * (1 + e() * 30) * v * 1.4); } grains(d, 420, 1500, 90, 1500, 45, () => (R() * R()) * .8 + .03); })],
+      debris: [0, 1].map(() => mk(2.2, (d) => grains(d, 170, 800, 260, 3600, 95, () => .03 + R() ** 1.6 * .9))),
+      creak: [0, 1].map((q) => mk(1.1, (d) => { let p = 0; const n = lpn(14); for (let i = 0; i < d.length; i++) { const t = i / sr, f = 70 + q * 40 + n() * 900 + 40 * t; p += f / sr; d[i] = ((p % 1) < .12 ? 1 : 0) * (R() * .6 + .4) * Math.sin(Math.PI * Math.min(1, t / 1.1)) ** 2; } let l = 0, h = 0; for (let i = 0; i < d.length; i++) { l += (d[i] - l) * .16; h += (l - h) * .02; d[i] = l - h; } })),
+      metal: [0, 1].map((q) => mk(1.3, (d) => { const a = lpn(5000); const F = [211, 347, 523, 811, 1213, 1789].map((f) => f * (1 + q * .22)); for (let i = 0; i < d.length; i++) { const t = i / sr; let x = a() * 1.6 * Math.exp(-t * 30); F.forEach((f, k) => { x += Math.sin(T * f * t) * Math.exp(-t * (7 + k * 4)) * .25; }); d[i] = x; } })),
+      launch: [mk(1.5, (d) => { const a = lpn(3000); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = Math.tanh(a(500 + 6500 * Math.exp(-t * 4)) * 3 * (Math.exp(-t * 3.2) + 2 * Math.exp(-t * 45))); } })],
+      whoosh: [mk(.45, (d) => { const a = lpn(900); let h = 0; for (let i = 0; i < d.length; i++) { const t = i / d.length, x = a(300 + 1900 * Math.sin(Math.PI * t)); h += (x - h) * .02; d[i] = (x - h) * Math.sin(Math.PI * t) ** 2; } })],
+      shot: [0, 1].map(() => mk(1.1, (d) => { const a = lpn(9000), b = lpn(700); let ph = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; ph += T * (60 + 190 * Math.exp(-t * 60)) / sr; d[i] = Math.tanh((a(1200 + 14000 * Math.exp(-t * 70)) * 5 * Math.exp(-t * 42) + b() * 3.4 * Math.exp(-t * 13) + Math.sin(ph) * 1.6 * Math.exp(-t * 34)) * 1.8); } })),
+      flesh: [0, 1].map((q) => mk(.32, (d) => { const a = lpn(1500), b = lpn(260); for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = a(400 + 2600 * Math.exp(-t * 60)) * 1.6 * Math.exp(-t * 32) + b() * 4 * Math.exp(-t * 24) + a(1800) * .8 * Math.exp(-(((t - .05 - q * .02) / .022) ** 2)); } })),
+      slash: [0, 1].map(() => mk(.4, (d) => { const a = lpn(5200), b = lpn(420); let h = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, x = a(); h += (x - h) * .25; d[i] = (x - h) * 2.2 * Math.exp(-t * 26) + b() * 3 * Math.exp(-t * 20) + Math.sin(T * 2900 * t) * .10 * Math.exp(-t * 18); } })),
+      siren: [mk(7, (d) => { let p = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, f = 260 + 330 * Math.sin(Math.PI * Math.min(1, t / 3.4)) ** .7 * (t < 3.4 ? 1 : .0) + (t >= 3.4 ? 330 * Math.sin(Math.PI * (t - 3.4) / 3.6) ** .7 : 0); p += f / sr; const s = Math.sin(T * p) + .5 * Math.sin(2 * T * p) + .3 * Math.sin(3 * T * p + 1); d[i] = Math.tanh(s * .9) * Math.min(1, t * 2, (7 - t) * 1.5); } })],
+      buzz: [mk(2, (d) => { const n = lpn(2600); const F = [147, 151, 158, 163]; for (let i = 0; i < d.length; i++) { const t = i / sr; let x = 0; for (const f of F) { const g = Math.round(f * 2) / 2; x += Math.sin(T * g * t) + .7 * Math.sin(T * g * 2 * t + g) + .5 * Math.sin(T * g * 3 * t) + .35 * Math.sin(T * g * 5 * t + 1); } d[i] = Math.tanh(x * .28) + n() * .35; } })],
+      jet: [mk(4.2, (d) => { const a = lpn(1500), b = lpn(180); for (let i = 0; i < d.length; i++) { const t = i / sr, e = Math.min(1, t * 2.5) * Math.exp(-Math.max(0, t - 1.2) * .9); d[i] = Math.tanh((a(700 + 900 * Math.exp(-t)) * 2.4 + b() * 5) * e); } })],
+      flak: [0, 1].map(() => mk(.7, (d) => { const a = lpn(7000), b = lpn(300); let p = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; p += T * (55 + 160 * Math.exp(-t * 42)) / sr; d[i] = Math.tanh((a(900 + 9000 * Math.exp(-t * 60)) * 4 * Math.exp(-t * 30) + b() * 5 * Math.exp(-t * 11) + Math.sin(p) * 2 * Math.exp(-t * 16)) * 1.6); } })),
+      noise: [mk(1.2, (d) => { for (let i = 0; i < d.length; i++) d[i] = (R() * 2 - 1) * Math.exp(-i / sr * 3); })],
+      pump: [mk(.42, (d) => { const a = lpn(5200); let h = 0; for (const [o, g] of [[.0, .8], [.055, .35], [.20, 1], [.235, .5]]) { const s0 = o * sr | 0; for (let i = 0; i < sr * .11 && s0 + i < d.length; i++) { const t = i / sr, x = a(); h += (x - h) * .2; d[s0 + i] += g * ((x - h) * 2 * Math.exp(-t * 75) + .35 * Math.sin(T * 1730 * t) * Math.exp(-t * 95) + .3 * Math.sin(T * 640 * t) * Math.exp(-t * 60)); } } })],
+      ricochet: [0, 1, 2].map((q) => mk(.5, (d) => { const a = lpn(7000); let p = 0; for (let i = 0; i < d.length; i++) { const t = i / sr; p += T * (3600 + q * 700 - 3800 * t) / sr; d[i] = (Math.sin(p + 2 * Math.sin(p * .013)) * .5 + a() * .5) * Math.exp(-t * 9) * Math.min(1, t * 300); } })),
+      reload: [mk(1.5, (d) => { const a = lpn(4200); for (const [o, g, f] of [[.05, .7, 900], [.12, .3, 1500], [.78, 1, 520], [.83, .6, 1300], [1.15, .8, 1700], [1.24, 1, 980]]) { const s0 = o * sr | 0; for (let i = 0; i < sr * .12 && s0 + i < d.length; i++) { const t = i / sr; d[s0 + i] += g * (a() * 2 * Math.exp(-t * 80) + .4 * Math.sin(T * f * t) * Math.exp(-t * 70)); } } })],
+      click: [mk(.09, (d) => grains(d, 6, 1200, 1500, 4200, 160))],
+    };
+    if (this.rec) this.decode();
+  }
+  play(name, p, gain, rate = 1, o = {}) {
+    const c = this.ctx; if (!c || c.state !== 'running' || (this.vox > 46 && !o.pri)) return; if (!this.B[name]) return; const now = performance.now(), gap = o.gap || 0; if (gap && now - (this.last[name] || 0) < gap) return; this.last[name] = now;
+    let d = 0, pan = 0; if (p) { const q = this.cam.position, e = this.cam.matrixWorld.elements, x = p[0] - q.x, y = p[1] - q.y, z = p[2] - q.z; d = Math.hypot(x, y, z); pan = d > .5 ? (x * e[0] + y * e[1] + z * e[2]) / d : 0; }
+    const g = gain / (1 + d / (o.ref || 14)); if (g < .006) return; const s = c.createBufferSource(), L = this.B[name]; s.buffer = L[(o.i !== undefined ? o.i : R() * L.length | 0) % L.length]; const slow = .35 + .65 * this.ts; s.playbackRate.value = rate * (o.i !== undefined ? .97 + R() * .06 : .92 + R() * .16) * slow;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.min(20000, 21000 / (1 + d / 22)) * (this.ts < .6 ? .35 : 1); const G = c.createGain(); G.gain.value = g; const P = c.createStereoPanner(); P.pan.value = pan * .8; s.connect(f); f.connect(G); G.connect(P); P.connect(this.out); const w = c.createGain(); w.gain.value = Math.min(.9, .16 + d / 90); P.connect(w); w.connect(this.rev);
+    this.vox++; s.onended = () => { this.vox--; P.disconnect(); w.disconnect(); if (o.end) o.end(); }; if (o.loop) s.loop = true; s.start(d < 3 ? 0 : c.currentTime + d / 343 / Math.max(.18, this.ts), s.buffer.off || 0); return { s, G, dur: s.buffer.duration / s.playbackRate.value };
+  }
+  // голос жителя: у каждого свой тембр, новый звук обрывает прежний. Возвращает длительность
+  human(kind, e, gain) {
+    const c = this.ctx, id = e.s ?? e.id; if (!c) return 0; const old = this.say.get(id); if (kind === 'scream' && (old || this.say.size > 3)) return 0; this.hush(id);
+    const r = (e.f ? .96 : .92) + ((id * 7) % 11) * .014, h = this.play(kind + (e.f ? 'F' : 'M'), e.p, gain, r, { ref: 8, i: kind === 'die' ? undefined : id * 3 + (R() * 2 | 0), end: () => { if (this.say.get(id) === h) this.say.delete(id); } }); if (h) this.say.set(id, h); return h ? h.dur : 0;
+  }
+  hush(id) { const h = this.say.get(id); if (!h) return; this.say.delete(id); const t = this.ctx.currentTime; h.G.gain.setTargetAtTime(0, t, .025); try { h.s.stop(t + .15); } catch { /* уже закончился */ } }
+  // долгий гул (дрон): громкость и сторона обновляются каждый кадр
+  hum(name) { const c = this.ctx; if (!c || !this.B[name]) return null; const s = c.createBufferSource(), G = c.createGain(), P = c.createStereoPanner(); s.buffer = this.B[name][0]; s.loop = true; G.gain.value = 0; s.connect(G); G.connect(P); P.connect(this.out); s.start(); return { s, G, P }; }
+  humAt(h, p, gain, rate) { let g = gain, pan = 0; if (p) { const q = this.cam.position, e = this.cam.matrixWorld.elements, x = p.x - q.x, y = p.y - q.y, z = p.z - q.z, d = Math.hypot(x, y, z); g /= 1 + (d / 9) ** 1.3; pan = d > .5 ? (x * e[0] + y * e[1] + z * e[2]) / d : 0; } const t = this.ctx.currentTime; h.G.gain.setTargetAtTime(g, t, .06); h.P.pan.setTargetAtTime(pan * .8, t, .06); h.s.playbackRate.setTargetAtTime(rate * (.35 + .65 * this.ts), t, .08); }
+  boom(p, k) { this.play('boom', p, 1.5 * Math.min(1.5, k), 1.05 / Math.sqrt(k), { ref: 34 * Math.max(1, k), pri: k > 1.5 }); this.play('debris', p, .5, .9, { ref: 18 }); }
+  thud(p, E, m) { const k = Math.min(1, Math.cbrt(E / 60000)); if (m === 5) return this.play('metal', p, .3 * k, 1.1 - .3 * k, { gap: 60 }); this.play('thud', p, .18 + .75 * k, 1.7 - 1.0 * k, { gap: 28, ref: 10 + 14 * k }); }
+  glass(p) { this.play('glass', p, .62, 1, { gap: 45 }); }
+  crack(p, s, m) { this.play('crack', p, .35 + .5 * s, m === 4 ? 1.35 : .85, { gap: 60, ref: 18 }); }
+  creak(p, s, m) { this.play('creak', p, .22 + .3 * s, m === 4 ? 1.3 : .8, { gap: 260, ref: 18 }); }
+  collapse(p, s) { this.play('rumble', p, .5 + 1.0 * s, 1.1 - .3 * s, { gap: 500, ref: 45 }); }
+}

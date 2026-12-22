@@ -1,0 +1,15 @@
+{
+  "name": "snos",
+  "version": "5.0.0",
+  "private": true,
+  "description": "Браузерная 3D-игра с разрушением зданий: песочница и война двух городов",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs 8080"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@dimforge/rapier3d-simd-compat": "^0.21.0",
+    "three": "^0.188.0"
+  }
+}

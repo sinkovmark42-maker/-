@@ -1,0 +1,6 @@
+import R from '@dimforge/rapier3d-simd-compat'; import { Game } from '../src/sim/game.js';
+await R.init(); const g = new Game(R, { level: 'all', maxBodies: 600 }), W = g.W, pts = process.argv[2].split(';').map((s) => s.split(',').map(Number)); W.flush(); let T = {}; let k = 0;
+const wrap = (o, n, key) => { const f = o[n].bind(o); o[n] = (...a) => { const t = performance.now(); const r = f(...a); T[key] = (T[key] || 0) + performance.now() - t; T['#' + key] = (T['#' + key] || 0) + 1; return r; }; };
+wrap(W.w, 'step', 'phys'); for (const n of ['contacts', 'structure', 'cleanup', 'flush', 'dropIsland', 'makeBody', 'fracture', 'runJobs', 'explode', 'floorUnder', 'replace', 'splitBody', 'pulverize']) wrap(W, n, n); wrap(g, 'dig', 'dig');
+for (let f = 0; f < 400; f++) { if (f % 5 === 0 && k < pts.length) { const p = pts[k++]; g.queue.push({ t: 'boom', p: [p[0], 1.3, p[1]], E: 190000 }); } T = {}; const t = performance.now(); g.tick(1 / 60, 1, {}); const d = performance.now() - t; if (d > 70) console.log(f, d.toFixed(0), Object.entries(T).filter(([k, v]) => v > 6 && k[0] !== '#').map(([a, b]) => `${a} ${b.toFixed(0)}(${T['#' + a]})`).join(' '), 'тел', W.bodies.size, 'cap', W.cap | 0); }
+process.exit(0);
