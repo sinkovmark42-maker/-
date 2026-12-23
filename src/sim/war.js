@@ -4,6 +4,7 @@ import { holdRifle } from '../shared/arms.js';
 import { clamp } from '../shared/util.js';
 import { GROUPS } from './world.js';
 import { SOLID } from './npc.js';
+import { Boss } from './boss.js';
 export const DIFF = {
   easy: { name: 'Лёгкая', cmd: 450, rel: 26, sam: 6, eSam: 2, eLaunch: 2, every: 32, heavy: .12, pk: .72, ePk: .38, drone: 45, wave: 80, waveN: 3, eMen: 8, dmg: 6, see: 34, fuse: 9, fix: 130, show: true, skill: .3 },
   normal: { name: 'Обычная', cmd: 600, rel: 28, sam: 5, eSam: 3, eLaunch: 3, every: 27, heavy: .2, pk: .62, ePk: .5, drone: 30, wave: 60, waveN: 4, eMen: 11, dmg: 9, see: 44, fuse: 6.5, fix: 100, show: false, skill: .42 },
@@ -39,7 +40,7 @@ export class War {
     const m = [0, 1, 3, 4, 5], n = C.add(p, m[this.rnd() * m.length | 0], { side }); n.unit = { side, o: order || { k: 'hold' }, tgt: null, cool: this.rnd(), burst: 0, look: this.rnd() * .5, pitch: 0, low: 1, home: [...p], rpg: this.men(side).length % 4 === 1, rc: 3 + this.rnd() * 5, ph: this.rnd() * 6 }; n.hp = 120; n.armor = true; n.mode = 'unit'; n.run = 4.6 + this.rnd() * .5; n.calmOnly = true; return n; }
   men(side) { return this.g.crowd.list.filter((n) => n.unit && n.unit.side === side && !n.dead && !n.unit.cmd); }
   indoor(b) { const g = this.g, r = b.r; for (let i = 0; i < 60; i++) { const x = r[0] + 1.2 + this.rnd() * (r[1] - r[0] - 2.4), z = r[2] + 1.2 + this.rnd() * (r[3] - r[2] - 2.4), h = g.ray([x, 2.2, z], [0, -1, 0], 2.6, SOLID); if (!h || h.normal.y < .95) continue; const y = 2.2 - h.timeOfImpact; if (y > .6 || !g.crowd.roof(x, y, z) || g.crowd.blocked(x, y, z, .4)) continue; return [x, y, z]; } return null; }
-  commander() { const L = this.bld.filter((b) => b.side === 1 && !b.dead && b.t !== 'waterTower' && b.t !== 'gasStation'); for (let i = 0; i < 20; i++) { const b = L[this.rnd() * L.length | 0], p = b && this.indoor(b); if (!p) continue; const n = this.cmd = this.g.crowd.add(p, 2, { side: 1, cmd: true }); n.unit = { side: 1, cmd: true, b, o: { k: 'stay' }, look: 0, pitch: 0, low: 1, cool: 1, home: p }; n.hp = n.hpm = this.d.cmd; n.mode = 'unit'; n.run = 5; n.calmOnly = true; return; } }
+  commander() { const L = this.bld.filter((b) => b.side === 1 && !b.dead && b.t !== 'waterTower' && b.t !== 'gasStation'); for (let i = 0; i < 20; i++) { const b = L[this.rnd() * L.length | 0], H = b && (i < 14 ? this.lair(b) : { p: this.indoor(b) }), p = H && H.p; if (!p) continue; const n = this.cmd = this.g.crowd.add(p, 2, { side: 1, cmd: true }); n.unit = { side: 1, cmd: true, b, o: { k: 'stay' }, look: 0, pitch: 0, low: 1, cool: 1, home: p }; n.hp = n.hpm = this.d.cmd; n.mode = 'unit'; n.run = 5.6; n.calmOnly = true; return; } }
   // ---------- команды игрока ----------
   auto(u) { // пока игрок не выбрал цель сам, пусковая смотрит на целое здание противника
     const L = this.bld.filter((b) => b.side === 1 && !b.dead), b = L[this.rnd() * L.length | 0]; if (b) { u.aim = [(b.r[0] + b.r[1]) / 2, (b.r[2] + b.r[3]) / 2]; u.auto = b; } }
@@ -123,7 +124,7 @@ export class War {
   see(n, q, max) { const e = this.eye(n), d = [q[0] - e[0], q[1] - e[1], q[2] - e[2]], l = hyp(...d); if (l > max) return 0; return this.g.ray(e, d.map((x) => x / l), l - .5, SOLID) ? 0 : l; }
   find(n) { // ближайшая видимая цель: солдат, дрон, игрок, техника
     const s = n.unit.side, R = s ? this.d.see : 52; let b = null, bd = 1e9; const C = this.g.crowd.list; for (const e of C) { if (e.dead || e.down || !e.unit || e.unit.side === s) continue; const l = hyp(e.p[0] - n.p[0], e.p[2] - n.p[2]); if (l > R + 8 || l > bd) continue; if (this.see(n, [e.p[0], e.p[1] + 1.25, e.p[2]], R + 8)) { bd = l; b = { n: e }; } }
-    if (s === 1 && !this.dead && !this.g.inp.fly) { const P = this.g.pp, l = hyp(P[0] - n.p[0], P[2] - n.p[2]), front = Math.cos(Math.atan2(P[0] - n.p[0], P[2] - n.p[2]) - n.yaw) > -.1 || (this.g.noise > 0 && l < 60) || l < 9; if (front && l < bd && l < R && this.see(n, [P[0], P[1] + .45, P[2]], R)) { bd = l; b = { pl: true }; } }
+    if (s === 1 && !this.dead && !this.g.inp.fly) { const P = this.g.pp, l = hyp(P[0] - n.p[0], P[2] - n.p[2]), front = Math.cos(Math.atan2(P[0] - n.p[0], P[2] - n.p[2]) - n.yaw) > -.1 || (this.g.noise > 0 && l < 60) || l < (n.unit.cmd ? 16 : 9); if (front && l < bd && l < R && this.see(n, [P[0], P[1] + .45, P[2]], R)) { bd = l; b = { pl: true }; } }
     for (const d of this.drones) if (d.side !== s) { const l = hyp(d.p[0] - n.p[0], d.p[1] - n.p[1], d.p[2] - n.p[2]); if (l < 48 && l * .8 < bd && this.see(n, d.p, 48)) { bd = l * .8; b = { d }; } }
     if (!b) for (const u of this.units) if (u.side !== s) { const l = hyp(u.p[0] - n.p[0], u.p[2] - n.p[2]); if (l < 45 && l < bd) { const e = this.eye(n), q = [u.p[0] - e[0], u.p[1] + 1.4 - e[1], u.p[2] - e[2]], L = hyp(...q), h = this.g.ray(e, q.map((x) => x / L), L, SOLID); if (!h || this.byCol.get(h.collider.handle) === u) { bd = l; b = { u }; } } } return b; }
   pos(t) { return t.n ? (t.n.dead || t.n.down ? null : [t.n.p[0], t.n.p[1] + 1.2, t.n.p[2]]) : t.pl ? (this.dead ? null : [this.g.pp[0], this.g.pp[1] + .35, this.g.pp[2]]) : t.d ? (this.drones.includes(t.d) ? t.d.p : null) : t.u ? (t.u.hp > 0 ? [t.u.p[0], t.u.p[1] + 1.3, t.u.p[2]] : null) : null; }
@@ -142,16 +143,13 @@ export class War {
   // Ранение командира: одно попадание, залп дроби или взрыв снимает не больше пятой части здоровья (взрыв — трети), поэтому с одного выстрела его не убить
   harm(n, dm, why) {
     const U = n.unit; if (why === 'blast') { if (this.g.crowd.bE > 1e6) { U.out = true; return; } } else this.seenC = Math.max(this.seenC, this.t + 12);
-    if (!(this.t - U.ht < .15)) { U.ht = this.t; U.acc = 0; } dm = Math.min(dm, n.hpm * (why === 'blast' ? .34 : .2) - U.acc); if (!(dm > 0)) return; U.acc += dm; n.hp -= dm; if (n.hp <= 0 && !(this.seenC > this.t)) n.hp = n.hpm * .2; }
+    if (!(this.t - U.ht < .15)) { U.ht = this.t; U.acc = 0; } dm = Math.min(dm, n.hpm * (why === 'blast' ? .34 : .2) - U.acc); if (!(dm > 0)) return; { const P = this.g.pp, M = this.men(0), D = (p) => hyp(p[0] - n.p[0], p[2] - n.p[2]); let T = this.g.noise > 0 || !M.length ? P : null; if (!T) for (const m of M) if (!T || D(m.p) < D(T)) T = m.p; this.alert(n, T, true); } U.acc += dm; n.hp -= dm; if (n.hp <= 0 && !(this.seenC > this.t)) n.hp = n.hpm * .2; }
   // пока командира не видели, он в укрытии. Большие ракеты и обломки его не берут никогда: нужны дрон, солдаты или сам игрок
   safe(n, why) { if ((this.seenC > this.t || this.over) && !(why === 'blast' && this.g.crowd.bE > 1e6) && why !== 'fall') return false; n.hp = Math.max(n.hp, n.hpm * .2); n.bleed = 0; if (why === 'fall' || why === 'blast') n.unit.out = true; return true; }
   flush1(n) { // дом рушится: командир выбегает на улицу и бежит в другое здание
-    const U = n.unit, L = this.bld.filter((q) => q.side === 1 && q.f > .8 && q !== U.b && q.t !== 'waterTower' && q.t !== 'gasStation'); U.mv = this.t + 20; U.out = false; const N = this.g.crowd.N.filter((q) => q.c === 1 && !this.g.crowd.blocked(q.x, .2, q.z, .4)).sort((a, b) => hyp(a.x - n.p[0], a.z - n.p[2]) - hyp(b.x - n.p[0], b.z - n.p[2])), q = N[1 + (this.rnd() * 3 | 0)] || N[0]; if (!q) return; const at = [q.x, .15, q.z]; n.b.setTranslation({ x: at[0], y: at[1] + 1, z: at[2] }, true); n.p = [...at]; n.air = 0; U.home = at; U.path = null; this.seenC = this.t + 18; this.say('Вражеский командир выбежал на улицу! Он отмечен на карте');
-    for (let i = 0; i < 12 && L.length; i++) { const B = L[this.rnd() * L.length | 0], p = this.indoor(B); if (!p) continue; U.b = B; U.home = p; U.path = this.path(n.p, p, 1); return; } }
-  brainCmd(n, dt) { // командир прячется в здании и меняет укрытие, если его разрушают
-    const U = n.unit, b = U.b; n.think -= dt; if (U.path && U.path.length) { const w = U.path[0], l = hyp(w.x - n.p[0], w.z - n.p[2]); if (l < 1.3 || (n.stuck > 3 && (n.stuck = 0, true))) U.path.shift(); if (n.think <= 0) { n.think = .25; n.dir = this.g.crowd.steer(n, Math.atan2(w.x - n.p[0], w.z - n.p[2]), 1.5); } return [n.run, n.dir ?? n.yaw]; }
-    if ((b.f < .72 || U.out) && !(U.mv > this.t)) this.flush1(n); return [0, n.yaw]; }
-  hold(n) { const U = n.unit; if (U.cmd || n.cuts.length || n.down || n.kneel) { n.gun = null; return; } n.gun = holdRifle(n.q, n.X, n.yaw, U.pitch, U.low); }
+    const U = n.unit; U.mv = this.t + 20; U.out = false; const N = this.g.crowd.N.filter((q) => q.c === 1 && !this.g.crowd.blocked(q.x, .2, q.z, .4)).sort((a, b) => hyp(a.x - n.p[0], a.z - n.p[2]) - hyp(b.x - n.p[0], b.z - n.p[2])), q = N[1 + (this.rnd() * 3 | 0)] || N[0]; if (!q) return; const at = [q.x, .15, q.z]; n.b.setTranslation({ x: at[0], y: at[1] + 1, z: at[2] }, true); n.p = [...at]; n.air = 0; U.home = at; U.path = null; this.seenC = this.t + 18; this.say('Вражеский командир выбежал на улицу! Он отмечен на карте');
+    this.hide(n); }
+  hold(n) { const U = n.unit; if (n.cuts.length || n.down || n.kneel) { n.gun = null; return; } n.gun = holdRifle(n.q, n.X, n.yaw, U.pitch, U.low); }
   // ---------- бот ----------
   stepBot(dt) {
     const B = this.bot, D = this.d; if (this.phase !== 'war') return; const mine = this.bld.filter((b) => b.side === 0 && !b.dead);
@@ -177,3 +175,4 @@ export class War {
     if (this.fr % 15 === 1) { o.men = this.g.crowd.list.filter((n) => n.unit && !n.dead && !n.unit.cmd).map((n) => [n.id, n.unit.side, +n.p[0].toFixed(1), +n.p[2].toFixed(1)]); o.b = this.bld.map((b) => [b.id, +b.f.toFixed(3), b.dead ? 1 : 0]); } return o; }
 }
 export const NAMES = { launch: 'пусковая установка', sam: 'автоматическое ПВО', gun: 'ручное ПВО' };
+Object.assign(War.prototype, Boss);
