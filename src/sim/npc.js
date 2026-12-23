@@ -62,7 +62,7 @@ export class Crowd {
     for (let i = 0; i < NB; i++) n.act[i] = 1; this.byCol.set(col.handle, n); this.list.push(n); this.ev({ t: 'npcAdd', id: n.id, type, u: unit ? { side: unit.side, cmd: !!unit.cmd } : null }); this.pose(n, 0); return n;
   }
   freeBodies(n) { const w = this.W.w; if (n.b) { this.byCol.delete(n.col.handle); w.removeRigidBody(n.b); n.b = null; } for (const c of n.bodies || []) { for (const k of c.cols) this.byCol.delete(k.handle); w.removeRigidBody(c.rb); } n.bodies = null; }
-  drop(n) { this.freeBodies(n); if (n.guts) this.ropes.splice(this.ropes.indexOf(n.guts), 1); this.list.splice(this.list.indexOf(n), 1); this.ev({ t: 'npcDel', id: n.id }); }
+  drop(n) { const i = this.list.indexOf(n); if (i < 0) return; this.freeBodies(n); if (n.guts) this.ropes.splice(this.ropes.indexOf(n.guts), 1); this.list.splice(i, 1); this.ev({ t: 'npcDel', id: n.id }); }
 
   // ---------- поведение ----------
   walkTo(n, node) { n.mode = 'walk'; n.node = node; n.pal = null; n.home = false; }
@@ -180,7 +180,7 @@ export class Crowd {
   blast(p, E, Rs) {
     const k = Math.cbrt(E / 110000); let gibs = 5; this.bE = E; this.alarm(p, 105, 1.6);
     for (const n of [...this.list]) { const c = n.dead ? this.slotPos(n, 0) : [n.p[0], n.p[1] + 1, n.p[2]], dx = c[0] - p[0], dy = c[1] - p[1], dz = c[2] - p[2], l = Math.hypot(dx, dy, dz) || 1; if (l > Rs * 1.15) continue; const d = [dx / l, dy / l + .35, dz / l], cover = l > 1 && this.g.ray(p, [dx / l, dy / l, dz / l], l - .3, grp(0xffff, 1)) ? .45 : 1, f = (1 - l / (Rs * 1.15)) ** 1.5 * cover;
-      if (!n.dead) { const dm = 320 * f * Math.max(1, k); if (n.unit?.cmd) this.g.war.harm(n, dm, 'blast'); else n.hp -= dm; if (n.hp > 0) { if (f > .05) { n.hc = 'hitc'; n.hurt = .36; } if (f > .09 && !n.unit?.cmd) { if (n.hp < 50) this.mortal(n, 'belly', 30); this.fell(n, 'blast', 2 + this.rnd() * 3, d); this.pain(n); } continue; } const v = 13 * f * k; this.die(n, null, [n.v[0] + d[0] * v, n.v[1] + d[1] * v, n.v[2] + d[2] * v], 'blast'); this.ev({ t: 'blood', p: c, d, a: 3 }); } else this.pushAll(n, d, 11 * f * k);
+      if (!n.dead) { const dm = 320 * f * Math.max(1, k); if (n.unit?.cmd) this.g.war.harm(n, dm, 'blast'); else n.hp -= dm; if (n.hp > 0) { if (f > .05) { n.hc = 'hitc'; n.hurt = .36; } if (f > .09 && !n.unit?.cmd) { if (n.hp < 50) this.mortal(n, 'belly', 30); this.fell(n, 'blast', 2 + this.rnd() * 3, d); this.pain(n); } continue; } const v = 13 * f * k; this.die(n, null, [n.v[0] + d[0] * v, n.v[1] + d[1] * v, n.v[2] + d[2] * v], 'blast'); if (!n.dead) continue; this.ev({ t: 'blood', p: c, d, a: 3 }); } else this.pushAll(n, d, 11 * f * k);
       if (l < 2.9 * k && cover === 1 && gibs-- > 0) this.gib(n, p, k); else if (l < 4.2 * k && cover === 1) { const pool = [[7, .5], [8, .3], [11, .5], [12, .3], [14, .5], [15, .3], [17, .5], [18, .3], [4, .45]].sort(() => this.rnd() - .5); for (const [b, t] of pool.slice(0, l < 2.9 * k ? 4 : 2)) this.cut(n, b, t, [this.rnd() - .5, this.rnd() - .3, this.rnd() - .5], 5 * k); } }
   }
 
@@ -190,8 +190,8 @@ export class Crowd {
     PARTS.forEach((q, i) => { if (n.bodies.some((e) => e.slots.some((s) => s.s === q.b))) return; if (!this.attached(n, i)) return; const c = this.body(n, i, v); this.inherit(n, c, v); });
     for (const c of n.cuts) if (c.whole && !n.bodies.some((e) => e.slots.some((s) => s.s === c.bone))) { const par = n.bodies.find((e) => e.part === PARTS[c.part].up && e.slots.some((s) => s.s === PARTS[e.part].b)) || n.bodies.find((e) => e.part === PARTS[c.part].up); if (par) this.glue(n, par, c.bone); }
     for (const c of n.bodies) this.joint(n, c); this.fallKind(n, hit, v, why); if (hit) this.push(n, hit.part, hit.d, hit.J, hit.at); this.ev({ t: 'npcDie', hp: hit?.part, id: n.id, p: [...n.p], f: n.q.f, why }); for (const o of this.list) if (!o.dead && Math.hypot(o.p[0] - n.p[0], o.p[2] - n.p[2]) < 16 && this.rnd() < .85) this.scare(o, this.g.pp, 1.2);
-    const D = this.list.filter((e) => e.dead).sort((a, b) => a.diedAt - b.diedAt); while (D.length > (this.maxDead || 26)) this.drop(D.shift());
   }
+  prune() { const M = this.maxDead || 26, D = this.list.filter((e) => e.dead); if (D.length > M) { D.sort((a, b) => a.diedAt - b.diedAt); while (D.length > M) this.drop(D.shift()); } } // лишние тела убираются только между шагами: посреди взрыва по ним ещё идёт расчёт
   inherit(n, c, v) { // тело продолжает движение, которое было в анимации
     if (!n.Xp || !n.dtp) return; const o = PARTS[c.part].b * 7, X = n.X, Y = n.Xp, k = 1 / n.dtp, l = [0, 1, 2].map((e) => clamp((X[o + e] - Y[o + e]) * k - n.v[e] * (e !== 1), -5, 5)), q = [0, 0, 0, 0]; qmul(q, X, o + 3, [-Y[o + 3], -Y[o + 4], -Y[o + 5], Y[o + 6]], 0); const s = q[3] < 0 ? -2 : 2, w = [0, 1, 2].map((e) => clamp(q[e] * s * k, -7, 7) * .8); if (![...l, ...w].every(Number.isFinite)) return;
     c.rb.setLinvel({ x: v[0] + l[0] * .8, y: v[1] + l[1] * .8, z: v[2] + l[2] * .8 }, true); c.rb.setAngvel({ x: w[0], y: w[1], z: w[2] }, true);
@@ -238,7 +238,7 @@ export class Crowd {
   }
   jb(b) { return PARENT[b]; }
   push(n, part, d, J, at) { const c = n.bodies?.find((e) => e.part === part) || n.bodies?.[0]; if (!c) return; c.rb.applyImpulseAtPoint({ x: d[0] * J, y: d[1] * J, z: d[2] * J }, { x: at[0], y: at[1], z: at[2] }, true); if (J > 20) for (const e of n.bodies) if (e !== c) { const k = J * .6 / 85 * e.m; e.rb.applyImpulse({ x: d[0] * k, y: d[1] * k, z: d[2] * k }, true); } n.calm = 0; }
-  pushAll(n, d, v) { for (const e of n.bodies) { const k = e.m * v * (.7 + this.rnd() * .6); e.rb.applyImpulse({ x: d[0] * k, y: d[1] * k, z: d[2] * k }, true); e.rb.applyTorqueImpulse({ x: (this.rnd() - .5) * k * .05, y: (this.rnd() - .5) * k * .05, z: (this.rnd() - .5) * k * .05 }, true); } n.calm = 0; }
+  pushAll(n, d, v) { for (const e of n.bodies || []) { const k = e.m * v * (.7 + this.rnd() * .6); e.rb.applyImpulse({ x: d[0] * k, y: d[1] * k, z: d[2] * k }, true); e.rb.applyTorqueImpulse({ x: (this.rnd() - .5) * k * .05, y: (this.rnd() - .5) * k * .05, z: (this.rnd() - .5) * k * .05 }, true); } n.calm = 0; }
   // ---------- отсечение ----------
   // bone — кость, f — доля длины; всё, что дальше плоскости, становится отдельным телом с собственной ячейкой
   cut(n, bone, f, dir, kick = 2.2) {
@@ -286,7 +286,7 @@ export class Crowd {
   wake(p, R) { for (const n of this.list) if (n.dead && n.sleep) { const c = this.slotPos(n, 0); if (Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2]) < R) { n.sleep = false; n.calm = 0; for (const e of n.bodies) e.rb.wakeUp(); } } }
   step(dt) {
     if (!this.time && this.count) { this.time = 1e-6; return; } if (this.count && !this.ready) { this.ready = true; this.populate(); } // лучи работают только после первого шага физики
-    this.time += dt; this.fr++; this.nsp = 420; this.view = this.g.war?.fpv ? this.g.war.fpv.p : this.g.pp; for (const n of [...this.list]) { if (n.jets?.length) this.stepJets(n, dt); if (!n.dead) { this.stepLive(n, dt); if (n.dead) continue; if (n.bodies) this.stepRag(n, dt); } else if (n.bodies) this.stepRag(n, dt); }
+    this.prune(); this.time += dt; this.fr++; this.nsp = 420; this.view = this.g.war?.fpv ? this.g.war.fpv.p : this.g.pp; for (const n of [...this.list]) { if (n.jets?.length) this.stepJets(n, dt); if (!n.dead) { this.stepLive(n, dt); if (n.dead) continue; if (n.bodies) this.stepRag(n, dt); } else if (n.bodies) this.stepRag(n, dt); }
     if (this.ropes.length) this.stepGuts(dt); if (this.fr % 30 === 7) this.stepHelp();
     this.spawnT -= dt; if (this.count && this.spawnT <= 0) { this.spawnT = 1.6; const live = this.list.filter((n) => !n.dead).length; if (live < this.count * .8 && this.time - (this.last ?? -99) > 9) { const e = this.N.filter((n) => n.end && Math.hypot(n.x - this.g.pp[0], n.z - this.g.pp[2]) > 48), s = e[Math.floor(this.rnd() * e.length)]; if (s && (!this.g.war || this.g.war.sand)) { const n = this.add([s.x, .2, s.z]); n.from = s; this.walkTo(n, s.to[0]); } } }
   }

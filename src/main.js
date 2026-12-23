@@ -64,6 +64,7 @@ function applySnap(o, now) {
 }
 worker.onmessage = (ev) => {
   const o = ev.data, now = performance.now();
+  if (o.t === 'skip') { st.inflight = false; return; }
   if (o.t === 'error') return fail('Ошибка симуляции: ' + o.msg);
   if (o.t === 'level') { Shards.rects = o.rects; Shards.soil = (x, z) => depthAt(ground.f, x, z); { const mp = MAPS[o.map]; Shards.road = (x, z) => nearRoad(mp, x, z); } solid.reset(); glass.reset(); xf.reset(); if (o.map !== mapN) setMap(o.map); else ground.reset(); solid.plan(o.o, 0); glass.plan(o.o, 1); ground.yards(o.rects); fx.clear(); applyMesh(o.o); loadProps(o.props); crowd.clear(); guts.clear(); st.kills = 0; npcEvents(o.o.events); st.a = [...o.spawn]; st.b = [...o.spawn]; wv.clear(); st.ended = false; st.warOn = o.map === 'war' && !!o.war; if (st.warOn) { wui.start(o); wui.show = diff === 'easy'; st.yaw = -Math.PI / 2; st.pitch = 0; } else { wui.stop(); wui.startSand(); } st.ready = true; st.inflight = false; xf.moved = true; $('load').hidden = !!st.photos; window.__ready = true; ui(); if (st.warOn && st.wantMap) { st.wantMap = false; st.started = true; document.body.classList.add('play'); wui.openMap(); } return; }
   st.inflight = false; if (!o.n) return;
@@ -113,11 +114,11 @@ addEventListener('resize', resize);
 // ---------- оружие ----------
 const dirV = new THREE.Vector3(), WEAP = 10;
 const aim = () => { cam.getWorldDirection(dirV); return { o: cam.position.toArray(), d: dirV.toArray() }; };
-function select(i) { if (i === st.weapon) return; st.weapon = i; st.swap = 1; st.charge = 0; ui(); }
+function select(i) { if (i === st.weapon) return; st.weapon = i; st.tap = 0; st.swap = 1; st.charge = 0; ui(); }
 function trigger(dt) { // удерживаемая кнопка
-  if (!st.ready) return; wui.trigger(dt); if (wui.busy) { st.med = 0; return; } if (st.med > 0) { if ((st.med -= dt) <= 0) { st.med = 0; wui.cmd({ c: 'med', ...aim() }); } st.charge = 0; return; } const k = st.keys.fire;
-  if (st.weapon === 3) { if (k) st.charge = Math.min(1, (st.charge || 0) + dt / .9); else if (st.charge > 0) { if (st.cool <= 0) { send({ t: 'ball', ...aim(), k: st.charge }); st.cool = .8; } st.charge = 0; } $('pow').style.width = (st.charge || 0) * 100 + '%'; return; }
-  if (!k) st.semi = false; if (!k || st.cool > 0) return;
+  if (!st.ready) return; wui.trigger(dt); if (wui.busy) { st.med = 0; return; } if (st.med > 0) { if ((st.med -= dt) <= 0) { st.med = 0; wui.cmd({ c: 'med', ...aim() }); } st.charge = 0; return; } const k = st.keys.fire || (st.tap && performance.now() - st.tap < 400); // щелчок короче кадра тоже считается
+  if (st.weapon === 3) { st.tap = 0; if (k) st.charge = Math.min(1, (st.charge || 0) + dt / .9); else if (st.charge > 0) { if (st.cool <= 0) { send({ t: 'ball', ...aim(), k: st.charge }); st.cool = .8; } st.charge = 0; } $('pow').style.width = (st.charge || 0) * 100 + '%'; return; }
+  if (!k) st.semi = false; if (!k || st.cool > 0) return; st.tap = 0;
   if (st.weapon === 4 || st.weapon === 5) { // пистолеты: одиночный бьёт точнее, два стреляют по очереди
     if (st.weapon === 4 && st.semi) return; st.semi = true; const two = st.weapon === 5, h = two ? (st.hand = 1 - (st.hand || 0)) : 0, g = guns[st.weapon].userData.g[h]; shot(g, [0, .062, -.155], [.03, .075, 0], 0, two ? .017 : st.zoom > .5 ? .003 : .006, h ? -1 : 1);
     g.userData.kick = 1; st.cool = two ? .11 : .13; st.recoil = Math.min(1, st.recoil + .5); st.pitch = Math.min(1.55, st.pitch + (two ? .005 : .008)); st.yaw += (Math.random() - .5) * .006; return;
@@ -169,7 +170,7 @@ const medkit = () => { if (st.med > 0 || wui.busy || !st.ready) return; st.med =
 const detonate = () => { if (st.nCharge) send({ t: 'detonate' }); };
 addEventListener('keyup', (e) => { st.keys[e.code] = false; }); addEventListener('blur', () => { st.keys = {}; });
 addEventListener('mousemove', (e) => { if (!st.locked) return; const k = .0021 * cam.fov / 72; st.yaw -= Math.max(-200, Math.min(200, e.movementX)) * k; st.pitch = Math.max(-1.55, Math.min(1.55, st.pitch - Math.max(-200, Math.min(200, e.movementY)) * k)); });
-addEventListener('mousedown', (e) => { if (!st.locked) return; if (e.button === 0) st.keys.fire = true; if (e.button === 2) { if (st.weapon === 1) detonate(); else st.keys.alt = true; } });
+addEventListener('mousedown', (e) => { if (!st.locked) return; if (e.button === 0) { st.keys.fire = true; st.semi = false; st.tap = performance.now(); } if (e.button === 2) { if (st.weapon === 1) detonate(); else st.keys.alt = true; } });
 addEventListener('mouseup', (e) => { if (e.button === 0) st.keys.fire = false; if (e.button === 2) st.keys.alt = false; }); addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => { if (st.locked && wui.wheel(e.deltaY)) return; if (st.locked) select((st.weapon + (e.deltaY > 0 ? 1 : WEAP - 1)) % WEAP); }, { passive: true });
 function lock(v) { st.locked = v; if (v) st.started = true; else st.keys = {}; document.body.classList.toggle('play', v); menu(); }
