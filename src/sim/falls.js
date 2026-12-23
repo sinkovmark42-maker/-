@@ -22,8 +22,11 @@ const basis = (d, x) => { // поворот: −Y → d, X → x (ортогон
   const m = [X[0], y[0], z[0], X[1], y[1], z[1], X[2], y[2], z[2]], T = m[0] + m[4] + m[8]; let q; if (T > 0) { const s = Math.sqrt(T + 1) * 2; q = [(m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s, s / 4]; } else if (m[0] > m[4] && m[0] > m[8]) { const s = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2; q = [s / 4, (m[1] + m[3]) / s, (m[2] + m[6]) / s, (m[7] - m[5]) / s]; } else if (m[4] > m[8]) { const s = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2; q = [(m[1] + m[3]) / s, s / 4, (m[5] + m[7]) / s, (m[2] - m[6]) / s]; } else { const s = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2; q = [(m[2] + m[6]) / s, (m[5] + m[7]) / s, s / 4, (m[3] - m[1]) / s]; } return q; };
 const mixq = (a, b, w) => { const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -w : w, q = a.map((x, i) => x * (1 - w) + b[i] * s), l = Math.hypot(...q) || 1; return q.map((x) => x / l); };
 // out — поза в формате People.sample; p — человек; j — случайные поправки; m — зеркально; feet — где стоят стопы (в осях тела, доли таза)
-export function fallPose(out, p, kind, t, j, m, feet) {
+export function setArms(out, s3, v, w, J = null) { // обе руки по углам; w — вес поверх прежней позы
+  for (const [i, up, sd] of [[0, 7, 1], [4, 11, -1]]) { const M = sd > 0 ? (q) => q : MIR, z = sd > 0 ? 0 : 1, f = v[i] + (J ? J(9 + z) * .5 : 0), b = Math.max(.05, v[i + 1] + (J ? J(11 + z) * .5 : 0)), el = Math.max(.08, v[i + 3] + (J ? J(13 + z) * .6 : 0)), u = mul(ax(0, -f), ax(2, -(Math.PI / 2 - b)), ax(0, v[i + 2])), g = mul(u, ax(1, -el)); [M(u), M(g), M(mul(g, ax(2, -.35)))].forEach((q, n) => { q = mul(s3, q); const o = (up + n) * 4; if (w < 1) q = mixq(out.slice(o, o + 4), q, w); for (let k = 0; k < 4; k++) out[o + k] = q[k]; }); } }
+export function fallPose(out, p, kind, t, j, m, feet, arms, aw = 0) {
   const F = FALLS[kind], v = cr(F, t, V), hip = p.hip, put = (b, q) => { for (let k = 0; k < 4; k++) out[b * 4 + k] = q[k]; }; if (m) { v[0] = -v[0]; for (const k of [4, 5, 7, 8, 10, 11]) v[k] = -v[k]; for (let k = 0; k < 4; k++) { let x = v[12 + k]; v[12 + k] = v[16 + k]; v[16 + k] = x; x = v[20 + k]; v[20 + k] = v[24 + k]; v[24 + k] = x; } }
+  if (arms) for (let k = 0; k < 8; k++) v[20 + k] += (arms[k] - v[20 + k]) * aw;
   const e = Math.min(1, t / .5), J = (k) => j[k] * e; out[80] = v[0]; out[81] = v[1] - 1; out[82] = v[2]; const Q = eul(v[3], v[4] + J(0) * .12, v[5] + J(1) * .5), s = (k, n, a) => eul(a[0] * k, a[1] * k, a[2] * k), S = [v[6] + J(2) * .15, v[7] + J(3) * .15, v[8]], N = [v[9], v[10], v[11] + J(4) * .4]; put(0, Q); const s1 = mul(Q, s(.25, 0, S)), s2 = mul(Q, s(.6, 0, S)), s3 = mul(Q, s(1, 0, S)); put(1, s1); put(2, s2); put(3, s3); put(6, s3); put(10, s3); put(4, mul(s3, s(.45, 0, N))); put(5, mul(s3, s(1, 0, N)));
   for (const [i, th, sd] of [[12, 14, 1], [16, 17, -1]]) {
     const a = v[i] + J(5 + (sd > 0)) * .25, k = Math.max(.02, v[i + 1] + J(7 + (sd > 0)) * .35), w = Math.min(1, Math.max(0, v[i + 3])), q0 = mul(Q, ax(2, sd * v[i + 2])), T0 = mul(q0, ax(0, -a)), C0 = mul(q0, ax(0, k - a)); let T = T0, C = C0;
@@ -31,6 +34,6 @@ export function fallPose(out, p, kind, t, j, m, feet) {
       T = mixq(T0, basis(d1, X), w); C = mixq(C0, basis(an.map((x) => x / al), X), w); }
     put(th, T); put(th + 1, C); const fl = mul(ax(1, v[5] + sd * .2), ax(0, .02)), rel = mul(C, ax(0, .5)); put(th + 2, w > .01 ? mixq(rel, fl, w) : rel);
   }
-  for (const [i, up, sd] of [[20, 7, 1], [24, 11, -1]]) { const M = sd > 0 ? (q) => q : MIR, z = sd > 0 ? 0 : 1, f = v[i] + J(9 + z) * .5, b = Math.max(.05, v[i + 1] + J(11 + z) * .5), tw = v[i + 2], el = Math.max(.08, v[i + 3] + J(13 + z) * .6), u = mul(ax(0, -f), ax(2, -(Math.PI / 2 - b)), ax(0, tw)), g = mul(u, ax(1, -el)); put(up, mul(s3, M(u))); put(up + 1, mul(s3, M(g))); put(up + 2, mul(s3, M(mul(g, ax(2, -.35))))); }
+  setArms(out, s3, v.slice(20, 28), 1, J);
   return F[F.length - 1][0];
 }

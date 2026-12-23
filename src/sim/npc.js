@@ -2,6 +2,7 @@
 import { People, PARTS, PART_OF, PARENT, NB, SLOTS, CUT0, isBelow, qr, qri, qmul } from '../shared/people.js';
 import { clamp } from '../shared/util.js';
 import { fallPose } from './falls.js';
+import { Wounds } from './wounds.js';
 import { walkways } from '../shared/maps.js';
 export const G_NPC = 32, G_RAG = 64;
 const grp = (m, f) => ((m << 16) | f) >>> 0, NG = grp(G_NPC, 1 | 2 | 8 | 16), G_LIMB = 128, G_UP = 256, RG = [grp(G_RAG, 1 | 2 | 16 | G_RAG | G_LIMB), grp(G_LIMB, 1 | 2 | 16 | G_RAG), grp(G_UP, 1 | 2 | 16)], PG = [0, 0, 0, 2, 1, 2, 1, 2, 1, 2, 1], SOLID = grp(0xffff, 1 | 2); export { SOLID };
@@ -16,7 +17,7 @@ const segRay = (o, d, a, b, r) => { // ближайшее сближение л�
 
 export class Crowd {
   constructor(game, people, count = 22) {
-    this.g = game; this.N = walkways(game.map); this.C = game.map.cities; this.W = game.W; this.R = game.R; this.P = people; this.count = count; this.list = []; this.byCol = new Map(); this.uid = 1; this.spawnT = 0; this.time = 0; this.S = new Float32Array(83); this.S2 = new Float32Array(83); this.kills = 0; this.fr = 0;
+    this.g = game; this.N = walkways(game.map); this.C = game.map.cities; this.W = game.W; this.R = game.R; this.P = people; this.count = count; this.list = []; this.byCol = new Map(); this.uid = 1; this.spawnT = 0; this.time = 0; this.S = new Float32Array(83); this.S2 = new Float32Array(83); this.kills = 0; this.fr = 0; this.ropes = [];
   }
   rnd() { return this.W.rnd(); }
   ev(e) { this.W.events.push(e); if (e.t === 'blood') this.spray(e.p, e.d, Math.round(10 + 15 * Math.min(2.6, e.a)), { v: 2.2 + Math.min(2.5, e.a) * 1.7, sp: .55 }); }
@@ -61,7 +62,7 @@ export class Crowd {
     for (let i = 0; i < NB; i++) n.act[i] = 1; this.byCol.set(col.handle, n); this.list.push(n); this.ev({ t: 'npcAdd', id: n.id, type, u: unit ? { side: unit.side, cmd: !!unit.cmd } : null }); this.pose(n, 0); return n;
   }
   freeBodies(n) { const w = this.W.w; if (n.b) { this.byCol.delete(n.col.handle); w.removeRigidBody(n.b); n.b = null; } for (const c of n.bodies || []) { for (const k of c.cols) this.byCol.delete(k.handle); w.removeRigidBody(c.rb); } n.bodies = null; }
-  drop(n) { this.freeBodies(n); this.list.splice(this.list.indexOf(n), 1); this.ev({ t: 'npcDel', id: n.id }); }
+  drop(n) { this.freeBodies(n); if (n.guts) this.ropes.splice(this.ropes.indexOf(n.guts), 1); this.list.splice(this.list.indexOf(n), 1); this.ev({ t: 'npcDel', id: n.id }); }
 
   // ---------- поведение ----------
   walkTo(n, node) { n.mode = 'walk'; n.node = node; n.pal = null; n.home = false; }
@@ -89,7 +90,7 @@ export class Crowd {
     else if (n.mode === 'flee') {
       const T = n.threat, ax = n.p[0] - T[0], az = n.p[2] - T[2], away = Math.atan2(ax, az), d = Math.hypot(ax, az);
       if (n.think <= 0) { n.think = .28 + this.rnd() * .2; let bs = -1e9; const base = n.dir ?? away; for (let i = 0; i < 12; i++) { const a = away + (i - 5.5) * .5236 + (this.rnd() - .5) * .2, c = this.clear(n, a, 7), s = Math.cos(a - away) * (d < 25 ? 1.5 : .9) + c * .32 + Math.cos(a - base) * .55 + (c < 1.4 ? -4 : 0) - this.edge(n.p[0] + Math.sin(a) * 9, n.p[2] + Math.cos(a) * 9); if (s > bs) { bs = s; n.dir = a; } } }
-      dir = n.dir ?? n.yaw; n.puff = Math.min(1, (n.puff || 0) + dt / 14); sp = n.run * (1 - .22 * n.puff) * (n.leg ? .42 : 1) * (n.hp < 45 ? .8 : 1); if (this.edge(n.p[0], n.p[2]) > 3) { const c = this.home(n.p); dir = n.dir = Math.atan2(c[0] - n.p[0], c[1] - n.p[2]); } if (n.nz < 0) { if (this.rnd() < .6 && d < 60) this.scream(n, .8); n.nz = 4 + this.rnd() * 8; }
+      dir = n.dir ?? n.yaw; n.puff = Math.min(1, (n.puff || 0) + dt / 14); sp = n.run * (1 - .22 * n.puff); if (this.edge(n.p[0], n.p[2]) > 3) { const c = this.home(n.p); dir = n.dir = Math.atan2(c[0] - n.p[0], c[1] - n.p[2]); } if (n.nz < 0) { if (this.rnd() < .6 && d < 60) this.scream(n, .8); n.nz = 4 + this.rnd() * 8; }
       if (n.fear < 0 || d > 75) { n.dir = undefined; n.puff = 0; n.from = null; this.walkTo(n, this.nearNode(n.p)); }
     } else if (n.mode === 'cower') { if (n.fear < 0) { n.mode = 'idle'; n.clip = 'idle'; n.at = 2; } else if (n.threat && Math.hypot(n.threat[0] - n.p[0], n.threat[2] - n.p[2]) < 4 && n.think <= 0) { n.think = 1; if (this.rnd() < .5) { n.mode = 'flee'; n.think = 0; } } }
     return [sp, dir];
@@ -101,12 +102,13 @@ export class Crowd {
   far(n) { const p = this.g.pp; return Math.hypot(n.p[0] - p[0], n.p[2] - p[2]) > 26; }
   setClip(n, c, k = 5) { if (n.cur === c) return; n.prev = n.cur; n.tp = n.t; n.cur = c; n.bl = n.prev ? 0 : 1; n.bk = k; if (!(n.prev && /walk|jog|run|sneak/.test(n.prev + c) && /walk|jog|run|sneak/.test(c))) n.t = this.rnd() * 2; else n.t = n.tp / this.P.anim.clips[n.prev].d * this.P.anim.clips[c].d; }
   pose(n, dt) {
+    if (n.down) { (n.Xp ||= new Float32Array(SLOTS * 7)).set(n.X); n.dtp = dt; this.poseDown(n, dt); return; }
     const v = n.sp || 0, C = this.P.anim.clips, leg = n.q.hip; let c, rate = 1;
-    if (n.mode === 'cower') c = v > .3 ? 'sneak' : 'crouch'; else if (v < .15) c = n.clip === 'talk' && n.mode !== 'flee' ? 'talk' : 'idle'; else c = v < 2.3 ? (n.id & 1 ? 'walk' : 'walkf') : v < 5.9 ? 'jog' : 'run';
+    if (n.mode === 'cower' || n.kneel) c = v > .3 ? 'sneak' : 'crouch'; else if (v < .15) c = n.clip === 'talk' && n.mode !== 'flee' ? 'talk' : 'idle'; else c = v < 2.3 ? (n.id & 1 ? 'walk' : 'walkf') : v < 5.9 ? 'jog' : 'run';
     this.setClip(n, c); if (C[c].v > .2) rate = clamp(v / (C[c].v * leg), .55, 1.7); n.t += dt * rate; n.tp += dt * rate; n.bl = Math.min(1, n.bl + dt * n.bk);
     this.P.sample(this.S, n.cur, n.t); if (n.bl < 1 && n.prev) People.blend(this.S, this.P.sample(this.S2, n.prev, n.tp), 1 - n.bl);
     (n.Xp ||= new Float32Array(SLOTS * 7)).set(n.X); n.dtp = dt; if (n.hurt > 0) { n.hurt -= dt; const k = clamp(n.hurt / .25, 0, 1) * .75; People.blend(this.S, this.P.sample(this.S2, n.hc, .36 - n.hurt, false), k, 1, 14); }
-    this.gaze(n, dt, c); this.P.world(n.X, n.q, this.S, n.p, n.yaw, n.act);
+    this.gaze(n, dt, c); if (n.leg || n.arm || n.gc || n.weak) this.hurtPose(n, this.S, c); this.P.world(n.X, n.q, this.S, n.p, n.yaw, n.act);
   }
   gaze(n, dt, c) { // осанка и взгляд: спина прямее, голова смотрит на собеседника, на игрока или по сторонам
     const L = n.lk ||= { y: 0, p: 0, ty: 0, tp: 0, t: 0, k: 0 }, low = c === 'crouch' || c === 'sneak' || c === 'sit', fast = c === 'jog' || c === 'run', pp = this.g.pp, S = this.S; let T = null;
@@ -117,14 +119,16 @@ export class Crowd {
     for (const [i, y, p, f] of [[2, .06, 0, fast ? .05 : .11], [3, .12, 0, (fast ? .10 : .19) + b], [4, .5, .4, (fast ? .24 : .22) + b * .6], [5, 1, 1, fast ? .40 : .33]]) { const a = L.y * y * .5, e = -(L.p * p + f * L.k) * .5, q = [Math.cos(a) * Math.sin(e), Math.sin(a) * Math.cos(e), -Math.sin(a) * Math.sin(e), Math.cos(a) * Math.cos(e)], x = S.slice(i * 4, i * 4 + 4); qmul(S.subarray(i * 4, i * 4 + 4), q, 0, x, 0); }
   }
   stepLive(n, dt) {
-    const t = n.b.translation(), lv = n.b.linvel(); if (!Number.isFinite(t.x + t.y + t.z + lv.x + lv.y + lv.z)) { this.drop(n); return; } n.p[0] = t.x; n.p[2] = t.z; const m = this.brain(n, dt); if (!m) return; let [sp, dir] = m;
+    const t = n.b.translation(), lv = n.b.linvel(); if (!Number.isFinite(t.x + t.y + t.z + lv.x + lv.y + lv.z)) { this.drop(n); return; } n.p[0] = t.x; n.p[2] = t.z; const m = n.down ? [0, n.yaw] : n.aid ? this.aidBrain(n, dt) : this.brain(n, dt); if (!m) return; let [sp, dir] = m; if (n.leg) sp *= .4; else if (n.gc || n.weak) sp *= .5; else if (n.arm) sp *= .8;
     // опора под ногами
     const h = (n.gt = (n.gt || 0) - 1) <= 0 || n.air ? (n.gt = 2, n.gh = this.g.ray([n.p[0], t.y + .1, n.p[2]], [0, -1, 0], 2.2, SOLID)) : n.gh, gy = h ? (n.gt === 2 ? (n.gy = t.y + .1 - h.timeOfImpact) : n.gy) : -9;
     const feet = t.y - 1; let vy; if (feet - gy > .5) { n.air += dt; vy = lv.y - 9.81 * dt; if (n.air > .3) { n.p[1] = feet; this.die(n, null, [lv.x, vy, lv.z], 'fall'); return; } } else { if (n.air) n.air = 0; vy = clamp((gy - feet) * 12, -4, 3.2); }
     n.p[1] = feet; let da = dir - n.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); n.yaw += da * (1 - Math.exp(-dt * (n.mode === 'flee' || n.unit ? 9 : 5))); n.sk += ((Math.abs(da) > 1.6 ? .35 : 1) - n.sk) * Math.min(1, dt * 8);
     let vx = Math.sin(n.yaw) * sp * n.sk, vz = Math.cos(n.yaw) * sp * n.sk;
     if (sp > 0) for (const o of this.list) { if (o === n || o.dead) continue; const x = n.p[0] - o.p[0], z = n.p[2] - o.p[2], d = Math.hypot(x, z); if (d < .75 && d > .01 && Math.abs(n.p[1] - o.p[1]) < 1) { const k = (.75 - d) * 3.5; vx += x / d * k; vz += z / d * k; } }
+    if (n.down) { const D = n.down, f = Math.exp(-dt * 2.6); vx = D.v[0] *= f; vz = D.v[1] *= f; }
     const k = 1 - Math.exp(-dt * 9); vx = lv.x + (vx - lv.x) * k; vz = lv.z + (vz - lv.z) * k; n.b.setLinvel({ x: vx, y: vy, z: vz }, true); const real = Math.hypot(lv.x, lv.z); n.sp = (n.sp || 0) + (Math.min(real, sp + .3) - (n.sp || 0)) * Math.min(1, dt * 10); n.v = [lv.x, lv.y, lv.z]; n.stuck = sp > 0 && real < sp * .3 ? (n.stuck || 0) + dt : 0; if (n.stuck > .7 && n.mode === 'flee') { n.dir = n.yaw + 1.6 + this.rnd() * 3; n.think = .7; n.stuck = 0; }
+    if (n.bleed && !n.dying && n.bq !== undefined && (n.bq -= dt) < 0) n.bleed = 0; if (n.down?.ph === 'lie' && (n.moan = (n.moan ?? 1) - dt) < 0) { n.moan = 2.2 + this.rnd() * 3.5; this.pain(n, n.dying ? .75 : .6); }
     if (n.bleed) { n.hp -= n.bleed * dt; n.bt = (n.bt || 0) - dt; if (n.bt < 0) { n.bt = .35 + this.rnd() * .3; { const q = this.slotPos(n, n.bs || 2); this.spray([q[0], q[1], q[2]], [n.v[0] * .15, -1, n.v[2] * .15], 2, { v: .8, sp: .35, r: 1.5 }); } } if (n.hp <= 0) { this.die(n, null, n.v); return; } }
     // дальних людей двигаем с полной частотой, а позу считаем реже
     const fr = Math.hypot(n.p[0] - this.view[0], n.p[2] - this.view[2]) > 70 ? 3 : 1; n.pd = (n.pd || 0) + dt; if ((this.fr + n.id) % fr === 0) { this.pose(n, n.pd); n.pd = 0; if (n.unit) this.g.war.hold(n); }
@@ -135,50 +139,54 @@ export class Crowd {
   // куда движется отрезок сейчас: ячейка кости с учётом отрезанных частей
   segWorld(n, s) { const at = (v) => this.P.toWorld(n.q, n.X, this.slotFor(n, s.b, v), s.b, v); return [at(s.a), at(s.c)]; }
   slotFor(n, b, v) { let s = b; for (const c of n.cuts) if (c.bone === b && c.of === s && (v[0] - c.p[0]) * c.n[0] + (v[1] - c.p[1]) * c.n[1] + (v[2] - c.p[2]) * c.n[2] > 0) s = c.slot; return s; }
-  hit(o, d, max, pad = 0, skip) {
-    let best = null; for (const n of this.list) { if (n === skip) continue; const c = n.dead ? this.slotPos(n, 0) : [n.p[0], n.p[1] + .9, n.p[2]], w = [c[0] - o[0], c[1] - o[1], c[2] - o[2]], t = clamp(w[0] * d[0] + w[1] * d[1] + w[2] * d[2], 0, max); if (!n.cuts.length && Math.hypot(w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t) > 1.7) continue;
+  hit(o, d, max, pad = 0, skip, skip2) {
+    let best = null; for (const n of this.list) { if (n === skip || n === skip2) continue; const c = n.dead || n.down ? this.slotPos(n, 0) : [n.p[0], n.p[1] + .9, n.p[2]], w = [c[0] - o[0], c[1] - o[1], c[2] - o[2]], t = clamp(w[0] * d[0] + w[1] * d[1] + w[2] * d[2], 0, max); if (!n.cuts.length && Math.hypot(w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t) > 1.7) continue;
       for (const s of n.q.seg) { const [a, b] = this.segWorld(n, s), h = segRay(o, d, a, b, s.r + pad); if (h.t < max && (!best || h.t < best.t)) best = { n, s, t: h.t, f: h.s, at: [o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t] }; } }
+    if (best && best.s.part > 2 && best.s.part < 7) { const n = best.n; let b = null; for (const s of n.q.seg) if (s.part < 2) { const [a, c] = this.segWorld(n, s), h = segRay(o, d, a, c, s.r * .92); if (h.t < max && h.t < best.t + .34 && (!b || h.t < b.t)) b = { n, s, t: h.t, f: h.s, at: [o[0] + d[0] * h.t, o[1] + d[1] * h.t, o[2] + d[2] * h.t] }; } if (b) return b; } // рука поверх корпуса его не заслоняет
     return best;
   }
   near(o, d, max) { for (const n of this.list) if (!n.dead) { const w = [n.p[0] - o[0], n.p[1] + 1.2 - o[1], n.p[2] - o[2]], t = clamp(w[0] * d[0] + w[1] * d[1] + w[2] * d[2], 0, max); if (Math.hypot(w[0] - d[0] * t, w[1] - d[1] * t, w[2] - d[2] * t) < 3) this.scare(n, o, 2, .08 + this.rnd() * .2); } }
   // k: 0 — пуля, 1 — выход пули, 2 — порез, 3 — удар; g — направление пореза, dn — куда течёт кровь (всё в осях исходной позы)
   wound(n, h, r, d, a, k = 0, g) {
     const shot = k === 4; if (shot) k = 0;
-    const b = h.s.b, s = this.slotFor(n, b, h.s.a.map((x, i) => x + (h.s.c[i] - x) * h.f)), o = s * 7 + 3, v = this.P.toBind(n.q, n.X, s, b, h.at), dl = qri(n.X, o, d), dn = qri(n.X, o, [0, -1, 0]); this.W.events.push({ t: 'wound', id: n.id, b, p: v, r, k, d: dl, g: g ? qri(n.X, o, g) : null, dn });
-    n.ws = s; n.wb = b; n.wp = v; if (shot) { this.spray(h.at, [-d[0], -d[1] + .3, -d[2]], 3, { v: 1.4, sp: .9, r: .7 }); if (this.rnd() < .4) this.ev({ t: 'blood', p: h.at, d, a }); } else if (k === 0) { const R = h.s.r * 2, q = h.at.map((x, i) => x + d[i] * R); this.W.events.push({ t: 'wound', id: n.id, b, p: this.P.toBind(n.q, n.X, s, b, q), r: r * 1.6, k: 1, d: dl, dn }); this.ev({ t: 'blood', p: q, d: [d[0], d[1] + .12, d[2]], a }); this.spray(h.at, [-d[0], -d[1] + .3, -d[2]], 5, { v: 1.6, sp: .9, r: .7 }); this.burst(q, d, h.s.part === 2 ? 1.25 : h.s.part < 2 ? 1 : .6); } else this.ev({ t: 'blood', p: h.at, d, a });
+    const b = h.s.b, s = this.slotFor(n, b, h.s.a.map((x, i) => x + (h.s.c[i] - x) * h.f)), o = s * 7 + 3, v = this.P.toBind(n.q, n.X, s, b, h.at), dl = qri(n.X, o, d), dn = qri(n.X, o, [0, -1, 0]); this.W.events.push({ t: 'wound', id: n.id, b, p: v, r, k: k === 0 && h.s.part === 2 ? 6 : k, d: dl, g: g ? qri(n.X, o, g) : null, dn });
+    n.ws = s; n.wb = b; n.wp = v; if (shot) { this.spray(h.at, [-d[0], -d[1] + .3, -d[2]], 3, { v: 1.4, sp: .9, r: .7 }); if (this.rnd() < .4) this.ev({ t: 'blood', p: h.at, d, a }); } else if (k === 0) { const R = h.s.r * 2, q = h.at.map((x, i) => x + d[i] * R); this.W.events.push({ t: 'wound', id: n.id, b, p: this.P.toBind(n.q, n.X, s, b, q), r: r * (h.s.part === 2 ? 2.2 : 1.6), k: h.s.part === 2 ? 7 : 1, d: dl, dn }); this.ev({ t: 'blood', p: q, d: [d[0], d[1] + .12, d[2]], a }); this.spray(h.at, [-d[0], -d[1] + .3, -d[2]], 5, { v: 1.6, sp: .9, r: .7 }); this.burst(q, d, h.s.part === 2 ? 1.25 : h.s.part < 2 ? 1 : .6); } else this.ev({ t: 'blood', p: h.at, d, a });
     return v;
   }
   bullet(h, d, k = 0, by = null) {
-    const n = h.n, part = h.s.part, x = PARTS[part]; this.wound(n, h, k === 2 ? .0052 : k ? .0085 : .0075, d, (part === 2 ? 1.5 : 1) * (k === 2 ? .5 : k ? 1.25 : 1), k === 2 ? 4 : 0); if (n.dead) { this.push(n, part, d, k === 2 ? 2.4 : 4.5, h.at); return; }
-    const dm = (part === 2 ? (k === 2 ? 55 : 160) : part < 2 ? 34 + this.rnd() * 16 : 17) * [1, 1.15, .62][k] * (n.armor && part < 2 ? .55 : 1); const cmd = n.unit?.cmd; if (cmd) this.g.war.harm(n, dm, 'shot'); else n.hp -= dm; if (cmd) n.bs = x.b; else if (part >= 7) n.leg = true; if (cmd); else if (part < 2) { n.bleed = (n.bleed || 0) + 1.6; n.bs = x.b; } else if (part > 2) { n.bleed = (n.bleed || 0) + .8; n.bs = h.s.b; } n.hc = part === 2 ? 'hith' : 'hitc'; n.hurt = .36;
-    if (n.hp <= 0) this.die(n, { part, d, J: (part === 2 ? 4.5 : 7) * [1, 1.2, .9][k], at: h.at }, n.v); else { this.scare(n, by ? by.p : this.g.pp, 3, .02); this.pain(n); }
+    const n = h.n, part = h.s.part, x = PARTS[part], z = this.zone(n, h); this.wound(n, h, k === 2 ? .0052 : z === 'head' ? .0095 : k ? .0085 : .0075, d, (part === 2 ? 1.5 : 1) * (k === 2 ? .5 : k ? 1.25 : 1), k === 2 ? 4 : 0); if (n.dead) { this.push(n, part, d, k === 2 ? 2.4 : 4.5, h.at); return; }
+    const F = [1, 1.15, .62][k], dm = (z === 'head' ? (k === 2 ? 55 : 160) : z === 'chest' ? 44 + this.rnd() * 14 : z === 'belly' ? 32 + this.rnd() * 10 : 17) * F * (n.armor && part < 2 ? .55 : 1), cmd = n.unit?.cmd; n.hc = z === 'head' ? 'hith' : 'hitc'; n.hurt = .36; n.bs = part > 2 ? h.s.b : x.b;
+    if (cmd) this.g.war.harm(n, dm, 'shot'); else if (z === 'head') n.hp = 0; else { n.hp -= dm; this.maim(n, z, h); } // голова — сразу смерть
+    if (n.hp <= 0) { this.die(n, { part, d, J: (part === 2 ? 4.5 : 7) * [1, 1.2, .9][k], at: h.at }, n.v); return; } this.scare(n, by ? by.p : this.g.pp, 3, .02); this.pain(n); if (cmd) return;
+    if (part > 2) { n.bleed = Math.max(n.bleed || 0, .8); n.bq = 10; this.fell(n, z, z === 'leg' ? 1.8 + this.rnd() * 2 : .7 + this.rnd(), d); return; } // рука и нога: падает, потом встаёт и хромает
+    if (n.armor && z === 'chest' && n.hp > 62) { n.bleed = Math.max(n.bleed || 0, .6); n.bq = 8; return; } this.mortal(n, z, z === 'chest' ? 18 + this.rnd() * 8 : 38 + this.rnd() * 16); this.fell(n, z, 9, d); // корпус: лежит и истекает кровью, пока не спасут
   }
   pain(n, k = 1) { if (this.time - (n.pt ?? -9) < .5) return; n.pt = this.time; n.nz = 2 + this.rnd() * 4; this.ev({ t: 'pain', p: [n.p[0], n.p[1] + 1.6, n.p[2]], f: n.q.f, k, s: n.id }); }
   slash(h, d) { // мачете: конечность отсекается в точке удара, шея — голова, корпус — глубокая рана
     const n = h.n, s = h.s, part = s.part; let b = s.b, f = h.f; if ([9, 13].includes(b)) { b = PARENT[b]; f = .92; } if ([16, 19].includes(b)) { b = PARENT[b]; f = .93; } const alive = !n.dead; if (part < 2 || part === 2) this.wound(n, h, part === 2 ? .06 : .13, d, 1.8, 2, [d[0], d[1] - .35, d[2]]); else { n.ws = b; n.wb = b; n.wp = null; this.ev({ t: 'blood', p: h.at, d, a: 1.6 }); }
     if (alive && n.unit?.cmd && this.tough(n)) return;
     if (part === 2) { this.cut(n, 4, .45, d); if (alive) this.die(n, { part: 2, d, J: 5, at: h.at }, n.v); return; }
-    if (part < 2) { if (!alive || n.hp < 45) { if (alive) this.die(n, { part: 1, d, J: 10, at: h.at }, n.v); if (!n.cuts.some((c) => c.bone === 2)) this.cut(n, 2, .3, d); else this.push(n, part, d, 12, h.at); return; } n.hp -= 62; n.bleed = 6; n.bs = 2; n.hc = 'hitc'; n.hurt = .36; this.scare(n, this.g.pp, 3, .02); this.pain(n, 1.3); return; }
-    this.cut(n, b, clamp(f, .16, .93), d); if (!alive) return; n.hp -= part >= 7 ? 200 : 48; n.bleed = 7; n.bs = b; if (n.hp <= 0) this.die(n, { part: PARTS[part].up, d, J: 7, at: h.at }, n.v); else { n.hc = 'hitc'; n.hurt = .36; this.scare(n, this.g.pp, 3, .02); this.pain(n, 1.4); }
+    if (part < 2) { const z = this.zone(n, h); if (!alive) { if (z === 'belly') this.gash(n, h, 3); this.push(n, part, d, 6, h.at); return; } n.hc = 'hitc'; n.hurt = .36; if (z === 'belly') this.gash(n, h, 1.5); else { n.hp -= 46; n.bs = 2; n.bleed = 2.5; n.bq = 1e9; if (n.hp < 60) { this.mortal(n, z, 16); this.fell(n, z, 9, d); } } if (n.hp <= 0) { this.die(n, { part: 1, d, J: 8, at: h.at }, n.v); return; } this.scare(n, this.g.pp, 3, .02); this.pain(n, 1.3); return; } // корпус больше не разрубается
+    this.cut(n, b, clamp(f, .16, .93), d); if (!alive) return; n.hp -= part >= 7 ? 200 : 48; n.bs = b; if (n.hp > 0) { this.mortal(n, 'arm', 26); this.fell(n, 'arm', 9, d); } if (n.hp <= 0) this.die(n, { part: PARTS[part].up, d, J: 7, at: h.at }, n.v); else { n.hc = 'hitc'; n.hurt = .36; this.scare(n, this.g.pp, 3, .02); this.pain(n, 1.4); }
   }
   tough(n) { this.g.war.harm(n, 1e3, 'hand'); if (n.hp <= 0) return false; n.hc = 'hitc'; n.hurt = .36; this.pain(n, 1.3); return true; } // командир выдержал удар кувалды или мачете
-  smash(h, d, J = 120) { const n = h.n; this.wound(n, h, .07, d, 1.6, 3); if (!n.dead && n.unit?.cmd && this.tough(n)) return; if (n.dead) this.push(n, h.s.part, d, J, h.at); else this.die(n, { part: h.s.part, d: [d[0], d[1] + .25, d[2]], J, at: h.at }, n.v); }
+  smash(h, d, J = 120) { const n = h.n; this.wound(n, h, .07, d, 1.6, 3); if (!n.dead && n.unit?.cmd && this.tough(n)) return; if (!n.dead && h.s.part > 2 && n.hp > 50) { const z = this.zone(n, h); n.hp -= 42; this.maim(n, z, h); this.fell(n, z, 6, d); this.scare(n, this.g.pp, 3, .02); this.pain(n, 1.3); return; } if (n.dead) this.push(n, h.s.part, d, J, h.at); else this.die(n, { part: h.s.part, d: [d[0], d[1] + .25, d[2]], J, at: h.at }, n.v); }
   contact(h) { // удар обломком, машиной или шаром
     const n = this.byCol.get(h.h1) || this.byCol.get(h.h2); if (!n || n.dead || n.unit?.cmd) return; const oh = this.byCol.has(h.h1) ? h.h2 : h.h1, pc = this.byColPiece(oh); let v = null, m = 0; if (pc) { if (!pc.body) return; v = pc.body.pre; m = pc.body.mass; } else { const e = this.g.propByCol.get(oh); if (!e) return; const b = e.ball ? this.g.crane?.ball : e.b; if (!b) return; const l = b.linvel(); v = [l.x, l.y, l.z]; m = e.mass; }
     const rx = v[0] - n.v[0], ry = v[1] - n.v[1], rz = v[2] - n.v[2], s = Math.hypot(v[0], v[1], v[2]), rs = Math.hypot(rx, ry, rz); if (s < 2.2 || rs < 2) return; const dm = .5 * Math.min(m, 160) * rs * rs / 9; if (dm < 8) return; n.hp -= dm; const d = [rx / rs, ry / rs, rz / rs], at = [n.p[0] - d[0] * .2, n.p[1] + 1.1, n.p[2] - d[2] * .2]; this.ev({ t: 'blood', p: at, d, a: Math.min(2, dm / 60) });
-    if (n.hp <= 0) this.die(n, { part: ry < -Math.abs(rs) * .7 ? 2 : 1, d, J: Math.min(150, Math.min(m, 70) * rs * .5), at }, [n.v[0] + rx * Math.min(.8, m / 90), n.v[1], n.v[2] + rz * Math.min(.8, m / 90)]); else { n.hc = 'hitc'; n.hurt = .36; this.scare(n, at, 2, .05); this.pain(n); }
+    if (n.hp <= 0) this.die(n, { part: ry < -Math.abs(rs) * .7 ? 2 : 1, d, J: Math.min(150, Math.min(m, 70) * rs * .5), at }, [n.v[0] + rx * Math.min(.8, m / 90), n.v[1], n.v[2] + rz * Math.min(.8, m / 90)]); else { n.hc = 'hitc'; n.hurt = .36; if (dm > 28) this.fell(n, 'blast', 2 + this.rnd() * 2, d); this.scare(n, at, 2, .05); this.pain(n); }
   }
   byColPiece(h) { return this.W.byCol.get(h); }
   blast(p, E, Rs) {
-    const k = Math.cbrt(E / 110000); this.bE = E; this.alarm(p, 105, 1.6);
+    const k = Math.cbrt(E / 110000); let gibs = 5; this.bE = E; this.alarm(p, 105, 1.6);
     for (const n of [...this.list]) { const c = n.dead ? this.slotPos(n, 0) : [n.p[0], n.p[1] + 1, n.p[2]], dx = c[0] - p[0], dy = c[1] - p[1], dz = c[2] - p[2], l = Math.hypot(dx, dy, dz) || 1; if (l > Rs * 1.15) continue; const d = [dx / l, dy / l + .35, dz / l], cover = l > 1 && this.g.ray(p, [dx / l, dy / l, dz / l], l - .3, grp(0xffff, 1)) ? .45 : 1, f = (1 - l / (Rs * 1.15)) ** 1.5 * cover;
-      if (!n.dead) { const dm = 320 * f * Math.max(1, k); if (n.unit?.cmd) this.g.war.harm(n, dm, 'blast'); else n.hp -= dm; if (n.hp > 0) { if (f > .05) { n.hc = 'hitc'; n.hurt = .36; } continue; } const v = 13 * f * k; this.die(n, null, [n.v[0] + d[0] * v, n.v[1] + d[1] * v, n.v[2] + d[2] * v], 'blast'); this.ev({ t: 'blood', p: c, d, a: 3 }); } else this.pushAll(n, d, 11 * f * k);
-      if (l < 3 * k && cover === 1) { const pool = [[7, .5], [8, .3], [11, .5], [12, .3], [14, .5], [15, .3], [17, .5], [18, .3], [4, .45]].sort(() => this.rnd() - .5); for (const [b, t] of pool.slice(0, l < 1.7 * k ? 4 : 2)) this.cut(n, b, t, [this.rnd() - .5, this.rnd() - .3, this.rnd() - .5], 5 * k); } }
+      if (!n.dead) { const dm = 320 * f * Math.max(1, k); if (n.unit?.cmd) this.g.war.harm(n, dm, 'blast'); else n.hp -= dm; if (n.hp > 0) { if (f > .05) { n.hc = 'hitc'; n.hurt = .36; } if (f > .09 && !n.unit?.cmd) { if (n.hp < 50) this.mortal(n, 'belly', 30); this.fell(n, 'blast', 2 + this.rnd() * 3, d); this.pain(n); } continue; } const v = 13 * f * k; this.die(n, null, [n.v[0] + d[0] * v, n.v[1] + d[1] * v, n.v[2] + d[2] * v], 'blast'); this.ev({ t: 'blood', p: c, d, a: 3 }); } else this.pushAll(n, d, 11 * f * k);
+      if (l < 2.9 * k && cover === 1 && gibs-- > 0) this.gib(n, p, k); else if (l < 4.2 * k && cover === 1) { const pool = [[7, .5], [8, .3], [11, .5], [12, .3], [14, .5], [15, .3], [17, .5], [18, .3], [4, .45]].sort(() => this.rnd() - .5); for (const [b, t] of pool.slice(0, l < 2.9 * k ? 4 : 2)) this.cut(n, b, t, [this.rnd() - .5, this.rnd() - .3, this.rnd() - .5], 5 * k); } }
   }
 
   // ---------- тряпичная кукла ----------
   die(n, hit, v = [0, 0, 0], why) { if (n.unit?.cmd && this.g.war.safe(n, why)) return;
-    if (n.dead) return; n.dead = true; n.hp = 0; n.diedAt = this.time; this.kills++; this.byCol.delete(n.col.handle); this.W.w.removeRigidBody(n.b); n.b = null; const had = n.bodies || []; n.bodies = had;
+    if (n.dead) return; n.dead = true; n.aid = n.dying = n.helper = null; n.hp = 0; n.diedAt = this.time; this.kills++; this.byCol.delete(n.col.handle); this.W.w.removeRigidBody(n.b); n.b = null; const had = n.bodies || []; n.bodies = had;
     PARTS.forEach((q, i) => { if (n.bodies.some((e) => e.slots.some((s) => s.s === q.b))) return; if (!this.attached(n, i)) return; const c = this.body(n, i, v); this.inherit(n, c, v); });
     for (const c of n.cuts) if (c.whole && !n.bodies.some((e) => e.slots.some((s) => s.s === c.bone))) { const par = n.bodies.find((e) => e.part === PARTS[c.part].up && e.slots.some((s) => s.s === PARTS[e.part].b)) || n.bodies.find((e) => e.part === PARTS[c.part].up); if (par) this.glue(n, par, c.bone); }
     for (const c of n.bodies) this.joint(n, c); this.fallKind(n, hit, v, why); if (hit) this.push(n, hit.part, hit.d, hit.J, hit.at); this.ev({ t: 'npcDie', hp: hit?.part, id: n.id, p: [...n.p], f: n.q.f, why }); for (const o of this.list) if (!o.dead && Math.hypot(o.p[0] - n.p[0], o.p[2] - n.p[2]) < 16 && this.rnd() < .85) this.scare(o, this.g.pp, 1.2);
@@ -190,12 +198,10 @@ export class Crowd {
   }
   fallKind(n, hit, v, why) { // выбор падения: куда попали, с какой стороны, бежал ли человек
     const sp = Math.hypot(v[0], v[2]), r = this.rnd(), F = n.fall = { k: null, t: 0, w: .34, sp: 1, m: this.rnd() < .5, j: Array.from({ length: 15 }, () => this.rnd() * 2 - 1) }; n.settled = 0;
-    if (why === 'blast' || why === 'fall' || Math.abs(v[1]) > 2 || hit?.J > 30 || !this.attached(n, 1) || !this.attached(n, 0)) return; const run = sp > 2.2, fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), front = hit ? hit.d[0] * fx + hit.d[2] * fz : 0, side = hit ? hit.d[0] * fz - hit.d[2] * fx : 0; // front < 0: удар в грудь
+    if (n.down || why === 'blast' || why === 'fall' || Math.abs(v[1]) > 2 || hit?.J > 30 || !this.attached(n, 1) || !this.attached(n, 0)) return; const run = sp > 2.2, fx = Math.sin(n.yaw), fz = Math.cos(n.yaw), front = hit ? hit.d[0] * fx + hit.d[2] * fz : 0, side = hit ? hit.d[0] * fz - hit.d[2] * fx : 0; // front < 0: удар в грудь
     if (run) F.k = 'trip'; else if (!hit) { F.k = r < .6 ? 'knees' : 'side'; F.sp = .72; } else if (hit.part === 2) { F.k = front < .2 ? 'dropback' : r < .5 ? 'knees' : 'side'; F.sp = F.k === 'dropback' ? 1.05 : 1.25; F.w = .26; if (F.k === 'side') F.m = side > 0; }
     else if (Math.abs(side) > .75 && r < .75) { F.k = 'side'; F.m = side > 0; } else if (front < -.4) F.k = r < .4 ? 'death' : r < .7 ? 'dropback' : r < .85 ? 'knees' : 'side'; else F.k = r < .6 ? 'knees' : 'side';
-    F.k0 = F.k; F.sp *= .9 + this.rnd() * .22; F.b = [n.p[0], n.gy ?? n.p[1], n.p[2]]; F.v = run ? [v[0], v[2]] : [0, 0]; F.yaw = n.yaw; const X = n.X, S = F.S0 = new Float32Array(83), al = n.q.al, iy = [0, -Math.sin(n.yaw / 2), 0, Math.cos(n.yaw / 2)], q = [0, 0, 0, 0], z = [0, 0, 0, 0];
-    for (let b = 0; b < NB; b++) { qmul(q, X, b * 7 + 3, [-al[b * 4], -al[b * 4 + 1], -al[b * 4 + 2], al[b * 4 + 3]], 0); qmul(z, iy, 0, q, 0); S.set(z, b * 4); } const h = qri([0, -iy[1], 0, iy[3]], 0, [X[0] - F.b[0], X[1] - F.b[1], X[2] - F.b[2]]), J = n.q.J[0]; for (let k = 0; k < 3; k++) S[80 + k] = (h[k] - J[k]) / n.q.hip; F.h0 = [S[80], S[82]];
-    F.feet = [16, 19].map((b) => qri([0, -iy[1], 0, iy[3]], 0, [X[b * 7] - F.b[0], X[b * 7 + 1] - F.b[1], X[b * 7 + 2] - F.b[2]]));
+    F.k0 = F.k; F.sp *= .9 + this.rnd() * .22; F.v = run ? [v[0], v[2]] : [0, 0]; F.yaw = n.yaw; const Q = this.pose0(n); F.S0 = Q.S; F.b = Q.b; F.feet = Q.feet; F.h0 = [Q.S[80], Q.S[82]];
   }
   // Мышцы: тело догоняет кадр падения и при этом сталкивается с миром. К концу кадра сила уходит, дальше человек — просто груз
   drive(n, F, dt) {
@@ -281,6 +287,7 @@ export class Crowd {
   step(dt) {
     if (!this.time && this.count) { this.time = 1e-6; return; } if (this.count && !this.ready) { this.ready = true; this.populate(); } // лучи работают только после первого шага физики
     this.time += dt; this.fr++; this.nsp = 420; this.view = this.g.war?.fpv ? this.g.war.fpv.p : this.g.pp; for (const n of [...this.list]) { if (n.jets?.length) this.stepJets(n, dt); if (!n.dead) { this.stepLive(n, dt); if (n.dead) continue; if (n.bodies) this.stepRag(n, dt); } else if (n.bodies) this.stepRag(n, dt); }
+    if (this.ropes.length) this.stepGuts(dt); if (this.fr % 30 === 7) this.stepHelp();
     this.spawnT -= dt; if (this.count && this.spawnT <= 0) { this.spawnT = 1.6; const live = this.list.filter((n) => !n.dead).length; if (live < this.count * .8 && this.time - (this.last ?? -99) > 9) { const e = this.N.filter((n) => n.end && Math.hypot(n.x - this.g.pp[0], n.z - this.g.pp[2]) > 48), s = e[Math.floor(this.rnd() * e.length)]; if (s && (!this.g.war || this.g.war.sand)) { const n = this.add([s.x, .2, s.z]); n.from = s; this.walkTo(n, s.to[0]); } } }
   }
   // снимок: id, маска ячеек, затем по 7 чисел на ячейку
@@ -288,3 +295,4 @@ export class Crowd {
     let len = 0; const L = []; for (const n of this.list) { if (n.dead && !n.move) continue; n.move = false; const k = CUT0 + n.cuts.length; L.push([n, k]); len += 2 + k * 7; } const o = new Float32Array(len); let i = 0; for (const [n, k] of L) { o[i++] = n.id; o[i++] = k; o.set(n.X.subarray(0, k * 7), i); i += k * 7; } return o;
   }
 }
+Object.assign(Crowd.prototype, Wounds);

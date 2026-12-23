@@ -9,7 +9,7 @@ const W1 = tx(grain, 3.2, 9, true), W2 = tx(wear, 5, 5);
 export const GM = { st: std(0x24262a, .42, .75), bl: std(0x17181a, .55, .5), wd: new THREE.MeshStandardMaterial({ map: W1, roughness: .46, color: 0xb9a498 }), po: std(0x1c1d1f, .75, .05), br: std(0xb48a3c, .3, .8), sh: std(0x9a9da0, .25, .95) };
 const box = (x, y, z, m, p, r) => { const o = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), m); o.position.set(...p); if (r) o.rotation.set(...r); return o; }, cyl = (r0, r1, h, m, p, n = 14) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, n), m); o.rotation.x = X; o.position.set(...p); return o; };
 // плоский контур (z, y) с фаской, толщина w по x
-const plate = (pts, w, m, bev = .004) => { const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y))), g = new THREE.ExtrudeGeometry(s, { depth: w - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4 }); g.translate(0, 0, -(w - bev * 2) / 2); g.rotateY(X); return new THREE.Mesh(g, m); };
+export const plate = (pts, w, m, bev = .004) => { const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y))), g = new THREE.ExtrudeGeometry(s, { depth: w - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 4 }); g.translate(0, 0, -(w - bev * 2) / 2); g.rotateY(X); return new THREE.Mesh(g, m); };
 const curve = (f, n = 9) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
 GM.st.roughnessMap = GM.bl.roughnessMap = W2; GM.st.roughness = .62; GM.bl.roughness = .75; GM.st.bumpMap = GM.bl.bumpMap = W2; GM.st.bumpScale = GM.bl.bumpScale = .12; GM.st.color.set(0x33363b); GM.po.bumpMap = W2; GM.po.bumpScale = .5;
 export function rifle() {

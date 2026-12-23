@@ -80,6 +80,7 @@ export class Game {
     else if (m.t === 'shoot') this.shoot(m.o, m.d, m.m, m.k || 0, true);
     else if (m.t === 'war') this.war?.command(m);
     else if (m.t === 'slash') this.slash(m.o, m.d);
+    else if (m.t === 'stab') this.stab(m.o, m.d);
     else if (m.t === 'melee') this.melee(m.o, m.d);
     else if (m.t === 'place') this.place(m.o, m.d);
     else if (m.t === 'npc') { const n = this.crowd?.add(m.p, m.type); if (n) { n.yaw = m.yaw || 0; n.mode = 'idle'; n.at = 1e9; n.hp = m.hp ?? 100; n.calmOnly = true; } } // поставить жителя (для проверок)
@@ -113,13 +114,13 @@ export class Game {
     }
   }
   stepPlayer(dt) {
-    const i = this.war?.dead > 0 ? {} : this.inp, sp = i.run ? 8.5 : 4.6;
+    const i = this.war?.dead > 0 ? {} : this.inp, pw = this.war?.pw, sp = pw && this.war.fallT > 0 ? 0 : (i.run ? 8.5 : 4.6) * (pw?.leg ? .42 : pw?.belly ? .6 : 1);
     if (i.fly) { if (i.pos) { this.pp = [...i.pos]; this.pb.setNextKinematicTranslation({ x: 0, y: -40, z: 0 }); this.flew = true; } return; }
     if (this.flew) { this.flew = false; this.vy = 0; this.pb.setTranslation({ x: this.pp[0], y: this.pp[1], z: this.pp[2] }, true); return; }
     const s = Math.sin(i.yaw || 0), c = Math.cos(i.yaw || 0), mx = i.x || 0, mz = i.z || 0, l = Math.max(1, Math.hypot(mx, mz));
     const wx = (mx * c + mz * s) / l * sp, wz = (-mx * s + mz * c) / l * sp, k = 1 - Math.exp(-(this.ground ? 14 : 2.5) * dt);
     this.pv[0] += (wx - this.pv[0]) * k; this.pv[2] += (wz - this.pv[2]) * k;
-    if (this.ground && i.jump) { this.vy = 5.6; this.ground = false; }
+    if (this.ground && i.jump && !(pw && (pw.leg || this.war.fallT > 0))) { this.vy = 5.6; this.ground = false; }
     this.vy = Math.max(-40, this.vy - 15 * dt);
     this.cc.computeColliderMovement(this.pc, { x: this.pv[0] * dt, y: this.vy * dt, z: this.pv[2] * dt }, undefined, GROUPS.player);
     const m = this.cc.computedMovement(); this.ground = this.cc.computedGrounded();
@@ -143,10 +144,11 @@ export class Game {
     if (k === 2) d.forEach((e, i) => this.pellet(o, e, from, k, i === 0, by)); else this.pellet(o, d, from, k, true, by);
   }
   pellet(o, d, from, k, first, by) {
-    const W = this.W; let p = [...o], left = k === 2 ? 90 : 320, end = null;
+    const W = this.W; let p = [...o], left = k === 2 ? 90 : 320, end = null, thru = null;
     for (let g = 0; g < 5 && left > 0; g++) {
-      const h = this.ray(p, d, left), t = h ? h.timeOfImpact : left, nh = this.crowd?.hit(p, d, t, 0, by); if (this.war && k) { const dh = this.war.shotAt(p, d, nh ? nh.t : t, k, by); if (dh) { end = dh; break; } } if (first) { this.crowd?.near(o, d, nh ? nh.t : t); first = false; }
-      if (nh) { W.events.push({ t: 'flesh', p: nh.at, k: 0 }); this.crowd.bullet(nh, d, k, by); end = nh.at; break; } if (!h) break; const at = p.map((x, k) => x + d[k] * t), n = [h.normal.x, h.normal.y, h.normal.z], pc = W.byCol.get(h.collider.handle), pr = this.propByCol.get(h.collider.handle); end = at;
+      const h = this.ray(p, d, left), t = h ? h.timeOfImpact : left, nh = this.crowd?.hit(p, d, t, 0, by, thru); if (this.war && k) { const dh = this.war.shotAt(p, d, nh ? nh.t : t, k, by); if (dh) { end = dh; break; } } if (first) { this.crowd?.near(o, d, nh ? nh.t : t); first = false; }
+      if (nh) { W.events.push({ t: 'flesh', p: nh.at, k: 0 }); this.crowd.bullet(nh, d, k, by); end = nh.at; if (k === 2 || thru || (nh.s.part < 2 && W.rnd() < .5)) break; const q = nh.s.r * 2 + .03; thru = nh.n; p = nh.at.map((x, i) => x + d[i] * q); left -= nh.t + q; continue; } // пуля прошла насквозь и летит дальше
+      if (!h) break; const at = p.map((x, k) => x + d[k] * t), n = [h.normal.x, h.normal.y, h.normal.z], pc = W.byCol.get(h.collider.handle), pr = this.propByCol.get(h.collider.handle); end = at;
       if (pc && pc.el.mat === MATS.glass) { W.events.push({ t: 'glass', p: at, a: pc.vol }); W.breakPiece(pc, at, .22, () => [d[0] * 3 + (W.rnd() - .5) * 2, W.rnd(), d[2] * 3 + (W.rnd() - .5) * 2]); p = at.map((x, k) => x + d[k] * .06); left -= t + .06; continue; }
       if (pc) { const xf = W.xfOf(pc), a = W.toRest(xf, at), b = W.toRest(xf, at.map((x, k) => x + n[k])); if (k === 1 && (pc.el.mat === MATS.wood || pc.el.mat === MATS.plaster || pc.el.mat === MATS.brick)) pc.shots = (pc.shots || 0) + 1; W.events.push({ t: 'hole', id: pc.id, m: pc.el.mat.id, r: a.map((x, k) => x - pc.c[k]), rn: b.map((x, k) => x - a[k]), p: at, n, d }); if (pc.body) pc.body.rb.applyImpulseAtPoint({ x: d[0] * 5, y: d[1] * 5, z: d[2] * 5 }, { x: at[0], y: at[1], z: at[2] }, true); if (pc.body && pc.diag < .3) W.breakPiece(pc, at, .3, () => [d[0] * 3, 1, d[2] * 3]); }
       else if (pr) { W.events.push({ t: 'hole', id: -2, car: pr.id, m: 5, p: at, n, d }); if (!pr.ball) { pr.hp -= 2.2; if (pr.hp <= 0) this.dent(pr, at, 700); pr.b.applyImpulseAtPoint({ x: d[0] * 30, y: 0, z: d[2] * 30 }, { x: at[0], y: at[1], z: at[2] }, true); } }
@@ -154,9 +156,13 @@ export class Game {
     }
     W.events.push({ t: 'tracer', a: from || o, b: end || o.map((x, k) => x + d[k] * 90) });
   }
+  stab(o, d) { // нож: колет точно туда, куда смотрит прицел
+    const wall = this.ray(o, d, 2.2), h = this.crowd?.hit(o, d, wall ? wall.timeOfImpact + .1 : 2.2, .05); if (h) { this.W.events.push({ t: 'flesh', p: h.at, k: 2 }); this.crowd.stab(h, d); this.crowd.alarm(o, 11, 1.3); return; }
+    if (!wall) return; const at = o.map((x, k) => x + d[k] * wall.timeOfImpact), pc = this.W.byCol.get(wall.collider.handle), pr = this.propByCol.get(wall.collider.handle); this.W.events.push({ t: 'melee', p: at, m: pc ? pc.el.mat.id : pr ? 5 : 0, d }); if (pc && pc.el.mat === MATS.glass) this.W.strike(at, d, 300, { v: 2.5 });
+  }
   slash(o, d) { // взмах справа налево: веер лучей, рубит первого, кого достанет
     const W = this.W, r = [-d[2], 0, d[0]], l = Math.hypot(r[0], r[2]) || 1; let best = null; const wall = this.ray(o, d, 2.3);
-    for (let i = -4; i <= 4; i++) { const a = i * .1, e = d.map((x, k) => x * Math.cos(a) + r[k] / l * Math.sin(a)); e[1] -= i * .035; const m = Math.hypot(...e), u = e.map((x) => x / m), h = this.crowd?.hit(o, u, 2.25, .05); if (h && (!best || h.t + Math.abs(i) * .12 < best.k)) best = { ...h, k: h.t + Math.abs(i) * .12 }; }
+    for (let i = -4; i <= 4; i++) { const a = i * .1, e = d.map((x, k) => x * Math.cos(a) + r[k] / l * Math.sin(a)); e[1] -= i * .035; const m = Math.hypot(...e), u = e.map((x) => x / m), h = this.crowd?.hit(o, u, 2.25, .05); if (h && (!best || h.t + Math.abs(i) * .3 < best.k)) best = { ...h, k: h.t + Math.abs(i) * .3 }; }
     if (best && !(wall && wall.timeOfImpact < best.t - .3)) { W.events.push({ t: 'flesh', p: best.at, k: 2 }); const sw = [-r[0] / l * .8 + d[0] * .5, -.15, -r[2] / l * .8 + d[2] * .5]; this.crowd.slash(best, sw); this.crowd.alarm(o, 14, 1.4); return; }
     if (!wall) return; const at = o.map((x, k) => x + d[k] * wall.timeOfImpact), pc = W.byCol.get(wall.collider.handle), pr = this.propByCol.get(wall.collider.handle); W.events.push({ t: 'melee', p: at, m: pc ? pc.el.mat.id : pr ? 5 : 0, d }); if (pr && !pr.ball) this.dent(pr, at, 1500); else if (pc && (pc.el.mat === MATS.glass || pc.el.mat === MATS.wood)) W.strike(at, d, pc.el.mat === MATS.glass ? 300 : 90, { v: 2.5 });
   }
@@ -218,7 +224,7 @@ export class Game {
     if (!n) return { n: 0 };
     const o = this.W.flush(), s = this.W.stats;
     o.n = n; o.player = [...this.pp]; o.grounded = this.ground; o.rockets = this.rockets.map((r) => [r.id, ...r.p, ...r.d]);
-    if (this.crowd) o.npc = this.crowd.flush(); if (this.war) o.war = this.war.flush(); o.props = this.propState(); o.charges = this.charges.map((c) => [c.id, ...c.p, ...c.n]);
+    if (this.crowd) { o.npc = this.crowd.flush(); o.guts = this.crowd.flushGuts(); } if (this.war) o.war = this.war.flush(); o.props = this.propState(); o.charges = this.charges.map((c) => [c.id, ...c.p, ...c.n]);
     if (this.crane) { const t = this.crane.ball.translation(), q = this.crane.ball.rotation(); o.crane = { id: this.crane.id, tip: this.crane.tip, base: this.crane.base, x: [t.x, t.y, t.z, q.x, q.y, q.z, q.w] }; }
     o.stats = { cap: s.cap, bodies: this.W.bodies.size, awake: s.awake, statics: this.W.statics.size, ms: performance.now() - t0, phys: s.phys, str: s.str, hit: s.hit };
     return o;

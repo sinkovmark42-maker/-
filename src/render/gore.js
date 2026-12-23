@@ -1,14 +1,14 @@
 // Раны и срезы на телах: шейдер (пулевые отверстия, порезы, пропитка одежды, потёки) и геометрия торца среза с костью, мышцами и жиром.
 export const NW = 56, NC = 8;
-export const GORE = /* glsl */`uniform vec4 uW[${NW}], uX[${NW}], uY[${NW}], uC[${NC * 2}]; uniform float uT; uniform vec2 uNn; varying vec3 vNb; float gWet; float gBump; float gFl;
+export const GORE = /* glsl */`uniform vec4 uW[${NW}], uX[${NW}], uY[${NW}], uC[${NC * 2}]; uniform float uT; uniform vec2 uNn; varying vec3 vNb; float gWet; float gBump; float gFl; float gIn;
   float h3(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); } float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
   vec3 vor(vec2 x){ vec2 n=floor(x),f=fract(x); float a=9.,b=9.,id=0.; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 g=vec2(float(i),float(j)); float k=h3(vec3(n+g,1.)); vec2 o=g+vec2(k,h3(vec3(n+g,5.)))*.85-f; float d=dot(o,o); if(d<a){ b=a; a=d; id=k; } else if(d<b) b=d; } return vec3(sqrt(a),sqrt(b)-sqrt(a),id); }
   // кровь и раны на поверхности: c — цвет, cl — одежда (1) или кожа (0)
-  void wounds(inout vec3 c, float cl, float ns, float nl){ gWet=0.; gBump=0.; gFl=0.; float b=0., thick=0.;
+  void wounds(inout vec3 c, float cl, float ns, float nl){ gWet=0.; gBump=0.; gFl=0.; gIn=0.; float b=0., thick=0.;
     for(int i=0;i<${NW};i++){ if(float(i)>=uNn.x) break; vec4 W=uW[i], X=uX[i], Y=uY[i]; vec3 q=vB-W.xyz; float d=length(q), age=max(0.,uT-Y.w), gr=1.-exp(-age*.11), r=W.w; if(d>.62) continue;
-      float al=dot(q,Y.xyz); vec3 pv=q-Y.xyz*al; float k=X.w;
+      float al=dot(q,Y.xyz); vec3 pv=q-Y.xyz*al; float k=X.w; if(k>5.5){ k-=6.; float ht=dot(q,X.xyz), hr=length(q-X.xyz*ht)*(1.+(nl-.5)*(k<.5?.25:.8)); if(abs(ht)<.06&&hr<r*(k<.5?.85:.8)) discard; if(d<.26) gIn=1.; }
       if(k>1.5&&k<2.5){ // порез
-        vec3 g=normalize(X.xyz-vNb*dot(X.xyz,vNb)+1e-5), sd=cross(g,vNb); float a=dot(q,g), e=dot(q,sd), u=a/r; float w=.0135*sqrt(max(0.,1.-u*u))*(.8+.4*ns); float in1=smoothstep(w,w*.82,abs(e))*step(abs(u),1.)*step(d,r*1.25);
+        vec3 g=normalize(X.xyz-vNb*dot(X.xyz,vNb)+1e-5), sd=cross(g,vNb); float a=dot(q,g), e=dot(q,sd), u=a/r; float w=(k>2.2?.034:.0135)*sqrt(max(0.,1.-u*u))*(.8+.4*ns); float in1=smoothstep(w,w*.82,abs(e))*step(abs(u),1.)*step(d,r*1.25);
         float R=.018+.03*gr*(cl*.8+.35), bd=max(0.,abs(e)-w)+max(0.,abs(a)-r)*1.2; b=max(b,smoothstep(R,R*.45,bd+(nl-.5)*.022)*step(d,r*1.6));
         float ac=dot(q,normalize(g-Y.xyz*dot(g,Y.xyz)+1e-5)), rv=n3(vec3(ac*95.,float(i)*7.,2.)), L=(.05+.34*gr*rv)*(1.-.35*cl)*smoothstep(1.02,.8,abs(ac)/r); b=max(b,step(0.,al)*smoothstep(L,L*.75,al)*smoothstep(.42,.6,rv+(ns-.5)*.2)*step(length(pv-g*dot(pv,g)),.11));
         if(in1>0.){ float t=abs(e)/max(w,1e-4); vec3 fl=mix(vec3(.05,.002,.002),mix(vec3(.30,.018,.014),vec3(.44,.05,.035),ns),smoothstep(.1,.75,t)); fl=mix(fl,vec3(.62,.36,.18),smoothstep(.80,.93,t+ns*.06)*.7); c=mix(c,fl,in1); gFl=max(gFl,in1); gBump-=.007*in1*smoothstep(1.,.2,t)-.002*in1*ns; }

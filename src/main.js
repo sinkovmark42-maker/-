@@ -9,11 +9,12 @@ import { makeSky } from './render/sky.js';
 import { Post } from './render/post.js';
 import { Effects } from './render/effects.js';
 import { carMesh, dentCar, burnCar, carLod } from './render/car.js';
-import { craneMesh, Charges, rocketMesh, viewModels, skyline } from './render/models.js';
+import { craneMesh, Charges, rocketMesh, viewModels, medMesh, skyline } from './render/models.js';
 import { Audio3 } from './audio.js';
 import { People } from './shared/people.js';
 import { PeopleView, Decals } from './render/people.js';
 import { Blood } from './render/blood.js';
+import { Guts } from './render/guts.js';
 import { WarView } from './render/war.js';
 import { WarUI } from './ui/war.js';
 
@@ -42,7 +43,7 @@ const crowd = new PeopleView(renderer, scene, sky.sun, sky.dome, people, pmaps),
 function localStorage_(k, v) { try { if (v !== undefined) localStorage.setItem('snos.' + k, v); return localStorage.getItem('snos.' + k); } catch { return null; } }
 
 const st = { ready: false, yaw: 0, pitch: 0, fly: false, ts: 1, tsT: 1, pos: new THREE.Vector3(0, 1, 17), a: [0, 1, 17], b: [0, 1, 17], tSnap: 0, snapInt: 17, inflight: false, acc: 0, simT: 0, weapon: 0, cool: 0, keys: {}, stats: {}, snaps: 0, rockets: new Map(), locked: false, recoil: 0 };
-const wv = new WarView(scene, P, fx, audio, crowd); let mode = 'city', diff = 'normal';
+const guts = new Guts(scene); const wv = new WarView(scene, P, fx, audio, crowd); let mode = 'city', diff = 'normal';
 let worker = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' });
 const send = (m) => worker.postMessage(m), wui = new WarUI({ st, send, cam, view: wv, audio, crowd, play: () => play() });
 worker.onerror = (e) => fail('Воркер физики не запустился: ' + (e.message || 'неизвестная ошибка'));
@@ -64,19 +65,19 @@ function applySnap(o, now) {
 worker.onmessage = (ev) => {
   const o = ev.data, now = performance.now();
   if (o.t === 'error') return fail('Ошибка симуляции: ' + o.msg);
-  if (o.t === 'level') { Shards.rects = o.rects; Shards.soil = (x, z) => depthAt(ground.f, x, z); { const mp = MAPS[o.map]; Shards.road = (x, z) => nearRoad(mp, x, z); } solid.reset(); glass.reset(); xf.reset(); if (o.map !== mapN) setMap(o.map); else ground.reset(); solid.plan(o.o, 0); glass.plan(o.o, 1); ground.yards(o.rects); fx.clear(); applyMesh(o.o); loadProps(o.props); crowd.clear(); st.kills = 0; npcEvents(o.o.events); st.a = [...o.spawn]; st.b = [...o.spawn]; wv.clear(); st.ended = false; st.warOn = o.map === 'war' && !!o.war; if (st.warOn) { wui.start(o); wui.show = diff === 'easy'; st.yaw = -Math.PI / 2; st.pitch = 0; } else { wui.stop(); wui.startSand(); } st.ready = true; st.inflight = false; xf.moved = true; $('load').hidden = !!st.photos; window.__ready = true; ui(); if (st.warOn && st.wantMap) { st.wantMap = false; st.started = true; document.body.classList.add('play'); wui.openMap(); } return; }
+  if (o.t === 'level') { Shards.rects = o.rects; Shards.soil = (x, z) => depthAt(ground.f, x, z); { const mp = MAPS[o.map]; Shards.road = (x, z) => nearRoad(mp, x, z); } solid.reset(); glass.reset(); xf.reset(); if (o.map !== mapN) setMap(o.map); else ground.reset(); solid.plan(o.o, 0); glass.plan(o.o, 1); ground.yards(o.rects); fx.clear(); applyMesh(o.o); loadProps(o.props); crowd.clear(); guts.clear(); st.kills = 0; npcEvents(o.o.events); st.a = [...o.spawn]; st.b = [...o.spawn]; wv.clear(); st.ended = false; st.warOn = o.map === 'war' && !!o.war; if (st.warOn) { wui.start(o); wui.show = diff === 'easy'; st.yaw = -Math.PI / 2; st.pitch = 0; } else { wui.stop(); wui.startSand(); } st.ready = true; st.inflight = false; xf.moved = true; $('load').hidden = !!st.photos; window.__ready = true; ui(); if (st.warOn && st.wantMap) { st.wantMap = false; st.started = true; document.body.classList.add('play'); wui.openMap(); } return; }
   st.inflight = false; if (!o.n) return;
   st.snaps++; const gap = now - st.tSnap; st.snapInt += (Math.min(120, Math.max(o.n * 14, gap)) - st.snapInt) * 0.2;
   const m = xf.u.uMix.value; for (let k = 0; k < 3; k++) st.a[k] += (st.b[k] - st.a[k]) * m; st.b = o.player; st.tSnap = now; st.stats = o.stats; st.grounded = o.grounded; if (st.jump || Math.hypot(st.b[0] - st.a[0], st.b[2] - st.a[2]) > 12) { st.jump = false; st.a = [...st.b]; }
   if (o.war) { if (wv.snap(o.war)) xf.moved = true; wui.snap(o.war); const wt = o.events.filter((e) => e.t === 'over' || e.t === 'msg' || e.t === 'pfrom' || e.t === 'respawn' || e.t === 'pdead'); wui.events(wt); wv.events(o.events, st); }
-  npcEvents(o.events); if (o.npc) crowd.snap(o.npc, m); applySnap(o, now); applyProps(o, m); gameEvents(o.events); xf.u.uMix.value = 0;
+  npcEvents(o.events); if (o.npc) { crowd.snap(o.npc, m); guts.on = st.gore; guts.snap(o.guts, m); } applySnap(o, now); applyProps(o, m); gameEvents(o.events); xf.u.uMix.value = 0;
   const seen = new Set(); for (const r of o.rockets) { seen.add(r[0]); let k = st.rockets.get(r[0]); const p = r.slice(1, 4); if (!k) { k = { m: rocketMesh(), a: p, b: p }; scene.add(k.m); st.rockets.set(r[0], k); } k.a = k.b; k.b = p; k.m.lookAt(p[0] + r[4] * 9, p[1] + r[5] * 9, p[2] + r[6] * 9); k.m.position.set(...k.a); k.m.lookAt(k.a[0] + r[4], k.a[1] + r[5], k.a[2] + r[6]); fx.trail(k.a, k.b); }
   for (const [id, k] of st.rockets) if (!seen.has(id)) { scene.remove(k.m); st.rockets.delete(id); }
 };
-const vm = new THREE.Group(); cam.add(vm); const guns = viewModels({ meta: gmeta, bin: gbin, tex: gtex }); guns.forEach((g) => vm.add(g));
+const vm = new THREE.Group(); cam.add(vm); const guns = viewModels({ meta: gmeta, bin: gbin, tex: gtex }); guns.forEach((g) => vm.add(g)); const medG = medMesh(); medG.visible = false; vm.add(medG);
 const cars = new Map(), charges = new Charges(scene); let crane = null;
 const lerpX = (g, a, b, m) => { g.position.set(a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m); qa.set(a[3], a[4], a[5], a[6]); qb.set(b[3], b[4], b[5], b[6]); g.quaternion.slerpQuaternions(qa, qb, m); }, qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-function npcEvents(ev) { for (const e of ev) { if (e.t === 'npcAdd') crowd.add(e.id, e.type, e.u); else if (e.t === 'npcDel') crowd.del(e.id); else if (e.t === 'npcCut') { crowd.cut(e); const q = e.wp || crowd.at(e.id); if (q) { audio.play('cut', q, .9, .95, { gap: 40, ref: 6 }); audio.play('rip', q, .5, 1.1, { gap: 60, ref: 5 }); } if (e.bone === 4 || e.bone === 5) audio.hush(e.id); } else if (e.t === 'wound') { if (st.gore) crowd.wound(e); } else if (e.t === 'scream' || e.t === 'pain') { const beg = e.t === 'scream' && e.f && e.k < .9 && Math.random() < .4, d = e.t === 'pain' ? audio.human('pain', e, .75 * Math.min(1.2, e.k)) : audio.human(beg ? 'plead' : 'scream', e, beg ? .6 : .8 * e.k); if (d || e.t === 'pain' || !audio.ctx) crowd.say(e.s, e.t === 'pain' || beg ? .55 : .75 + .25 * e.k, d || .6); } else if (e.t === 'npcDie') { st.kills = (st.kills || 0) + 1; crowd.die(e.id); if (e.hp === 2 || e.why === 'head' || /^(boom|blast|explode)/.test(e.why || '')) audio.hush(e.id); else audio.human('die', e, .75); } } if (!st.gore) for (let i = ev.length - 1; i >= 0; i--) if (/^(blood|splat|spray)$/.test(ev[i].t)) ev.splice(i, 1); }
+function npcEvents(ev) { for (const e of ev) { if (e.t === 'npcAdd') crowd.add(e.id, e.type, e.u); else if (e.t === 'npcDel') { crowd.del(e.id); guts.del(e.id); } else if (e.t === 'guts') { audio.play('rip', e.p, .8, .8, { ref: 6 }); audio.play('cut', e.p, .7, .75, { ref: 6 }); } else if (e.t === 'gib') { audio.play('rip', e.p, 1, .7, { ref: 12 }); audio.play('cut', e.p, 1, .7, { ref: 12 }); } else if (e.t === 'npcCut') { crowd.cut(e); const q = e.wp || crowd.at(e.id); if (q) { audio.play('cut', q, .9, .95, { gap: 40, ref: 6 }); audio.play('rip', q, .5, 1.1, { gap: 60, ref: 5 }); } if (e.bone === 4 || e.bone === 5) audio.hush(e.id); } else if (e.t === 'wound') { if (st.gore) crowd.wound(e); } else if (e.t === 'scream' || e.t === 'pain') { const beg = e.t === 'scream' && e.f && e.k < .9 && Math.random() < .4, d = e.t === 'pain' ? audio.human('pain', e, .75 * Math.min(1.2, e.k)) : audio.human(beg ? 'plead' : 'scream', e, beg ? .6 : .8 * e.k); if (d || e.t === 'pain' || !audio.ctx) crowd.say(e.s, e.t === 'pain' || beg ? .55 : .75 + .25 * e.k, d || .6); } else if (e.t === 'npcDie') { st.kills = (st.kills || 0) + 1; crowd.die(e.id); if (e.hp === 2 || e.why === 'head' || /^(boom|blast|explode)/.test(e.why || '')) audio.hush(e.id); else audio.human('die', e, .75); } } if (!st.gore) for (let i = ev.length - 1; i >= 0; i--) if (/^(blood|splat|spray|gib)$/.test(ev[i].t)) ev.splice(i, 1); }
 function gameEvents(ev) {
   for (const e of ev) {
     if (e.t === 'launch') audio.play('launch', e.p, .7, 1); else if (e.t === 'stick' || e.t === 'click') audio.play('click', null, .5);
@@ -84,7 +85,7 @@ function gameEvents(ev) {
     else if (e.t === 'ballhit') { audio.play('thud', e.p, 1.4, .6, { ref: 40 }); fx.shake(e.p, .55); }
     else if (e.t === 'shot') { if (!e.me) { const far = cam.position.distanceTo(v3.set(...e.p)) > 38; audio.play(e.k === 1 && far ? 'rifleFar' : SHOT[e.k || 0], e.p, .8, 1, { ref: 24, gap: 35 }); fx.muzzle(e.p, [0, 0, 0]); } } else if (e.t === 'tracer') fx.tracer(e.a, e.b);
     else if (e.t === 'flesh') { const n = audio.B?.hit ? 'hit' : 'flesh'; if (e.k === 2) { audio.play('slash', e.p, .4, 1); audio.play(n, e.p, .8, .9, { ref: 7 }); } else { audio.play(n, e.p, e.k ? 1.1 : .7, e.k ? .75 : 1, { ref: 8 }); if (e.k) audio.play('cut', e.p, .5, .8, { ref: 7 }); } }
-    else if (e.t === 'swing') audio.play('whoosh', null, .5, .6);
+    else if (e.t === 'swing') audio.play('whoosh', null, .5, .6); else if (e.t === 'pmaim') audio.play('painM', null, .7, .95, { pri: 1 }); else if (e.t === 'healed' || e.t === 'saved') audio.play('click', e.t === 'saved' ? e.p : null, .5, .8);
     else if (e.t === 'dent') { const c = cars.get(e.id); if (c) { if (dentCar(c.g, e.l, e.r)) fx.handle([{ t: 'glass', p: [c.g.position.x, c.g.position.y + .5, c.g.position.z], a: 1 }]); xf.moved = true; } audio.play('metal', e.p, Math.min(1, .3 + e.r * .6), 1, { gap: 70 }); }
     else if (e.t === 'burn' || e.t === 'carboom') { const c = cars.get(e.id); if (c) { if (e.t === 'carboom') burnCar(c.g); fx.fire(null, e.t === 'burn' ? .6 : 1, e.t === 'burn' ? 3 : 26, () => (cars.get(e.id) === c ? [c.g.position.x, c.g.position.y + .5, c.g.position.z] : null)); } }
   }
@@ -110,11 +111,11 @@ function setQuality(k) { qk = k; q = Q[k]; fx.scale = q.fx; crowd.uMs.value = q.
 addEventListener('resize', resize);
 
 // ---------- оружие ----------
-const dirV = new THREE.Vector3(), WEAP = 9;
+const dirV = new THREE.Vector3(), WEAP = 10;
 const aim = () => { cam.getWorldDirection(dirV); return { o: cam.position.toArray(), d: dirV.toArray() }; };
 function select(i) { if (i === st.weapon) return; st.weapon = i; st.swap = 1; st.charge = 0; ui(); }
 function trigger(dt) { // удерживаемая кнопка
-  if (!st.ready) return; wui.trigger(dt); if (wui.busy) return; const k = st.keys.fire;
+  if (!st.ready) return; wui.trigger(dt); if (wui.busy) { st.med = 0; return; } if (st.med > 0) { if ((st.med -= dt) <= 0) { st.med = 0; wui.cmd({ c: 'med', ...aim() }); } st.charge = 0; return; } const k = st.keys.fire;
   if (st.weapon === 3) { if (k) st.charge = Math.min(1, (st.charge || 0) + dt / .9); else if (st.charge > 0) { if (st.cool <= 0) { send({ t: 'ball', ...aim(), k: st.charge }); st.cool = .8; } st.charge = 0; } $('pow').style.width = (st.charge || 0) * 100 + '%'; return; }
   if (!k) st.semi = false; if (!k || st.cool > 0) return;
   if (st.weapon === 4 || st.weapon === 5) { // пистолеты: одиночный бьёт точнее, два стреляют по очереди
@@ -125,6 +126,7 @@ function trigger(dt) { // удерживаемая кнопка
     if (st.rel > 0) return; if (st.mag === undefined) st.mag = 30; const u = guns[7].userData.w.userData; shot(guns[7].userData.w, u.muzzle, u.eject, 1, (st.zoom > .5 ? .004 : .009) + Math.min(.014, (st.heat || 0) * .003)); u.kick = 1; st.heat = Math.min(6, (st.heat || 0) + 1); st.cool = .1; st.recoil = Math.min(1, st.recoil + .35); st.pitch = Math.min(1.55, st.pitch + .0045 + Math.random() * .003); st.yaw += (Math.random() - .5) * .008; if (--st.mag <= 0) reload(); ui(); return;
   }
   if (st.weapon === 8) { if (st.semi) return; st.semi = true; const u = guns[8].userData.w.userData; shot(guns[8].userData.w, u.muzzle, null, 2, st.zoom > .5 ? .028 : .04); u.kick = 1; u.pt = 0; st.cool = .78; st.recoil = 1; st.pitch = Math.min(1.55, st.pitch + .03); st.yaw += (Math.random() - .5) * .012; return; }
+  if (st.weapon === 9) { if (st.semi) return; st.semi = true; st.cool = .42; st.stabT = 0; audio.play('whoosh', null, .35, 1.9); return; }
   if (st.weapon === 6) { st.cool = .5; st.cutT = 0; audio.play('whoosh', null, .5, 1.5); return; }
   if (st.weapon === 0) { cam.getWorldDirection(dirV); const r = new THREE.Vector3(.22, -.14, -.9).applyQuaternion(cam.quaternion).add(cam.position), d = cam.position.clone().addScaledVector(dirV, 60).sub(r).normalize(); send({ t: 'fire', o: r.toArray(), d: d.toArray() }); st.cool = .55; st.recoil = 1; }
   else if (st.weapon === 1) { send({ t: 'place', ...aim() }); st.cool = .28; st.recoil = .6; }
@@ -132,7 +134,7 @@ function trigger(dt) { // удерживаемая кнопка
 }
 const SHOT = ['pistol', 'rifle', 'shotgun'], jit = (d, sp) => new THREE.Vector3(...d).add(v3.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(sp * 2)).normalize().toArray();
 function shot(g, mz, ej, k, sp, side = 1) { // звук и вспышка — сразу, не дожидаясь физики
-  const a = aim(), m = g.localToWorld(new THREE.Vector3(...mz)).toArray(); audio.play(SHOT[k], null, k === 2 ? 1.25 : k ? .85 : .95, 1, { pri: 1 }); const d = k === 2 ? Array.from({ length: 9 }, () => jit(a.d, sp)) : jit(a.d, sp); send({ t: 'shoot', o: a.o, d, m, k }); fx.muzzle(m, k === 2 ? a.d : d);
+  if (wui.w?.pw?.[1]) sp = sp * 2.2 + .012; const a = aim(), m = g.localToWorld(new THREE.Vector3(...mz)).toArray(); audio.play(SHOT[k], null, k === 2 ? 1.25 : k ? .85 : .95, 1, { pri: 1 }); const d = k === 2 ? Array.from({ length: 9 }, () => jit(a.d, sp)) : jit(a.d, sp); send({ t: 'shoot', o: a.o, d, m, k }); fx.muzzle(m, k === 2 ? a.d : d);
   if (ej) casing(g, ej, side); if (st.warOn) st.noise = 1; }
 function casing(g, ej, side = 1) { fx.casing(g.localToWorld(new THREE.Vector3(...ej)).toArray(), new THREE.Vector3(side, .9, .25).applyQuaternion(cam.quaternion).multiplyScalar(2 + Math.random()).toArray(), st.grounded ? st.b[1] - .85 : -50); }
 function reload() { if (st.weapon !== 7 || st.rel > 0 || st.mag === 30) return; st.rel = 1.7; audio.play('reload', null, .6, 1); ui(); }
@@ -143,10 +145,11 @@ function animLong(g, dt) { // отдача, затвор, перезарядка
 function animGuns(dt) {
   const zm = [4, 5, 7, 8].includes(st.weapon) && st.keys.alt && !(st.rel > 0) ? 1 : 0; st.zoom = (st.zoom || 0) + (zm - (st.zoom || 0)) * (1 - Math.exp(-dt * 14)); const fov = 72 - st.zoom * (st.weapon === 7 ? 34 : 20); if (!st.fovLock && Math.abs(cam.fov - fov) > .02) { cam.fov = fov; cam.updateProjectionMatrix(); } st.heat = Math.max(0, (st.heat || 0) - dt * 9);
   st.recoil *= Math.exp(-dt * 7); st.swap = Math.max(0, (st.swap || 0) - dt * 4.5);
-  guns.forEach((g, i) => { g.visible = i === st.weapon; const [p, r] = g.userData.home; g.position.copy(p); g.rotation.copy(r); });
+  guns.forEach((g, i) => { g.visible = i === st.weapon && !(st.med > 0); const [p, r] = g.userData.home; g.position.copy(p); g.rotation.copy(r); });
+  medG.visible = st.med > 0; if (st.med > 0) { const t = 1 - st.med / 1.4, e = Math.min(1, t * 6, (1 - t) * 6); medG.position.y = -.17 - .35 * (1 - e); medG.userData.roll.rotation.y = t * 14; medG.userData.roll.position.x = .20 - .05 * Math.sin(t * 14); }
   const g = guns[st.weapon], bob = st.locked && !st.fly ? Math.min(1, Math.hypot(st.b[0] - st.a[0], st.b[2] - st.a[2]) * 14) : 0; st.bob = (st.bob || 0) + dt * bob * 10; g.position.x += Math.sin(st.bob) * .008 * bob; g.position.y += Math.abs(Math.cos(st.bob)) * .012 * bob - st.swap * .5;
-  if (st.weapon === 4 || st.weapon === 5) animPistols(g, dt); else if (st.weapon === 6) animBlade(g, dt); else if (st.weapon > 6) animLong(g, dt);
-  if (st.weapon > 6 && st.zoom > .01) { const z = st.zoom; g.position.x += (0 - g.position.x) * z; g.position.y += ((st.weapon === 7 ? -.1165 : -.080) - g.position.y) * z; g.position.z -= .03 * z; g.rotation.y *= 1 - z; g.rotation.x *= 1 - z; }
+  if (st.weapon === 4 || st.weapon === 5) animPistols(g, dt); else if (st.weapon === 6) animBlade(g, dt); else if (st.weapon === 9) animKnife(g, dt); else if (st.weapon > 6) animLong(g, dt); if (wui.w?.pw?.[1]) { const t = performance.now() * .001; g.position.x += Math.sin(t * 7.3) * .006; g.position.y += Math.sin(t * 9.1 + 1) * .006 - .02; g.rotation.z += .08 + Math.sin(t * 5.7) * .03; }
+  if ((st.weapon === 7 || st.weapon === 8) && st.zoom > .01) { const z = st.zoom; g.position.x += (0 - g.position.x) * z; g.position.y += ((st.weapon === 7 ? -.1165 : -.080) - g.position.y) * z; g.position.z -= .03 * z; g.rotation.y *= 1 - z; g.rotation.x *= 1 - z; }
   if (st.weapon === 0) { g.position.z += st.recoil * .16; g.rotation.x += st.recoil * .1; } else if (st.weapon === 1) g.position.z -= st.recoil * .12;
   else if (st.weapon === 2 && st.swingT !== undefined && st.swingT < 1) { const o = st.swingT; st.swingT += dt / .5; const t = st.swingT, a = t < .35 ? -t / .35 * .75 : t < .55 ? -.75 + (t - .35) / .2 * 2.5 : 1.75 * (1 - (t - .55) / .45); g.rotation.x -= a * .95; g.rotation.z += a * .25; g.position.z -= Math.max(0, a) * .16; if (o < .52 && t >= .52) send({ t: 'melee', ...aim() }); }
 }
@@ -154,11 +157,15 @@ function animBlade(g, dt) { // мачете: замах вправо, рубящ
   if (st.cutT === undefined || st.cutT >= 1) return; const o = st.cutT; st.cutT += dt / .42; const t = Math.min(1, st.cutT), w = t < .25 ? t / .25 : 1, s = t < .25 ? 0 : t < .55 ? (t - .25) / .3 : 1, e = t < .55 ? 0 : (t - .55) / .45, S = s * s * (3 - 2 * s) * (1 - e), W = w * (1 - s) * (1 - e);
   g.position.x += W * .10 - S * .42; g.position.y += W * .16 + S * .06; g.position.z -= S * .16; g.rotation.x -= W * -.25 + S * 1.05; g.rotation.y += W * -.5 + S * .9; g.rotation.z += W * -.55 + S * 1.25; if (o < .4 && t >= .4) send({ t: 'slash', ...aim() });
 }
+function animKnife(g, dt) { // короткий замах назад и укол вперёд
+  if (st.stabT === undefined || st.stabT >= 1) return; const o = st.stabT; st.stabT += dt / .36; const t = Math.min(1, st.stabT), w = t < .28 ? Math.sin(t / .28 * 1.571) : t < .45 ? 1 - (t - .28) / .17 : 0, s = t < .28 ? 0 : t < .48 ? (t - .28) / .2 : 1 - (t - .48) / .52, S = s * s * (3 - 2 * s); g.position.z += w * .10 - S * .20; g.position.x += w * .03 - S * .05; g.position.y += w * -.02 + S * .015; g.rotation.x -= S * .12 - w * .2; g.rotation.z += S * .22; if (o < .42 && t >= .42) send({ t: 'stab', ...aim() });
+}
 function animPistols(g, dt) { for (const p of g.userData.g) { const k = p.userData.kick = (p.userData.kick || 0) * Math.exp(-dt * 16); p.position.z = k * .035; p.rotation.x = k * .13; p.userData.slide.position.x = -Math.min(1, k * 1.3) * .034 * (k > .12 ? 1 : k / .12); } }
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT') return; st.keys[e.code] = true; if (['Space', 'Tab'].includes(e.code)) e.preventDefault(); if (e.repeat) return; if ((st.locked || st.warOn) && wui.key(e.code)) return; if (!st.locked) return;
-  if (/^Digit[1-9]$/.test(e.code)) select(+e.code[5] - 1); if (e.code === 'KeyT') { st.tsT = st.tsT < 1 ? 1 : .18; ui(); } if (e.code === 'KeyR') reset(); if (e.code === 'KeyF') { st.fly = !st.fly; ui(); } if (e.code === 'KeyE') detonate(); if (e.code === 'KeyV') reload(); if (e.code === 'KeyH') document.body.classList.toggle('clean');
+  if (/^Digit\d$/.test(e.code)) select((+e.code[5] + 9) % 10); if (e.code === 'KeyN') medkit(); if (e.code === 'KeyT') { st.tsT = st.tsT < 1 ? 1 : .18; ui(); } if (e.code === 'KeyR') reset(); if (e.code === 'KeyF') { st.fly = !st.fly; ui(); } if (e.code === 'KeyE') detonate(); if (e.code === 'KeyV') reload(); if (e.code === 'KeyH') document.body.classList.toggle('clean');
 });
+const medkit = () => { if (st.med > 0 || wui.busy || !st.ready) return; st.med = 1.4; audio.play('whoosh', null, .3, .7); };
 const detonate = () => { if (st.nCharge) send({ t: 'detonate' }); };
 addEventListener('keyup', (e) => { st.keys[e.code] = false; }); addEventListener('blur', () => { st.keys = {}; });
 addEventListener('mousemove', (e) => { if (!st.locked) return; const k = .0021 * cam.fov / 72; st.yaw -= Math.max(-200, Math.min(200, e.movementX)) * k; st.pitch = Math.max(-1.55, Math.min(1.55, st.pitch - Math.max(-200, Math.min(200, e.movementY)) * k)); });
@@ -176,7 +183,7 @@ for (const m of modes()) m.onchange = () => { pick = m.value; menu(); }; for (co
 function begin() { mode = pick; $('loadt').textContent = mode === 'war' ? 'Строим два города…' : 'Строим город…'; $('load').hidden = false; audio.start(); st.fly = false; st.tsT = 1; st.started = true; if (mode === 'war') { st.wantMap = true; st.weapon = 7; reset(); } else { reset(); play(); } }
 $('play').onclick = () => { if (st.started && (pick !== cur() || st.ended)) begin(); else if (!st.started && pick === 'war') begin(); else if (st.warOn) { play(); } else play(); }; $('again').onclick = begin; $('eagain').onclick = begin; $('emenu').onclick = () => { $('end').hidden = true; lock(false); }; menu();
 $('qual').value = qs.has('q') ? qk : 'auto'; $('qual').onchange = (e) => { st.auto = e.target.value === 'auto'; st.res = 1; setQuality(st.auto ? 'mid' : e.target.value); }; $('shk').onchange = (e) => { fx.shakeOn = e.target.checked; }; $('vol').oninput = (e) => { audio.vol = +e.target.value; if (audio.out) audio.out.gain.value = audio.vol; };
-function ui() { const wh = wui.hint(); document.querySelectorAll('#bar li').forEach((l, i) => l.classList.toggle('on', i === st.weapon)); $('hint').textContent = wh || ['ЛКМ: выстрел', 'ЛКМ: установить заряд · ПКМ или E: подрыв', 'ЛКМ: удар', 'Удерживайте ЛКМ: размах, отпустите: удар по прицелу', 'ЛКМ: выстрел · ПКМ: прицелиться', 'Удерживайте ЛКМ: огонь с двух рук', 'ЛКМ: рубящий удар', 'Удерживайте ЛКМ: очередь · ПКМ: прицелиться', 'ЛКМ: выстрел дробью · ПКМ: прицелиться'][st.weapon] + (st.weapon === 7 ? (st.rel > 0 ? ' · перезарядка' : ` · патронов ${st.mag ?? 30}`) : ''); $('mode').textContent = [st.tsT < 1 ? 'Замедление' : '', st.fly && !wui.fpv ? 'Свободная камера' : ''].filter(Boolean).join(' · '); $('powb').hidden = st.weapon !== 3; $('nch').textContent = st.nCharge > 0 ? `Заложено зарядов: ${st.nCharge} · взорвать: E` : ''; }
+function ui() { const wh = wui.hint(); document.querySelectorAll('#bar li').forEach((l, i) => l.classList.toggle('on', i === st.weapon)); $('hint').textContent = wh || ['ЛКМ: выстрел', 'ЛКМ: установить заряд · ПКМ или E: подрыв', 'ЛКМ: удар', 'Удерживайте ЛКМ: размах, отпустите: удар по прицелу', 'ЛКМ: выстрел · ПКМ: прицелиться', 'Удерживайте ЛКМ: огонь с двух рук', 'ЛКМ: рубящий удар', 'Удерживайте ЛКМ: очередь · ПКМ: прицелиться', 'ЛКМ: выстрел дробью · ПКМ: прицелиться', 'ЛКМ: удар ножом туда, куда смотрит прицел'][st.weapon] + (st.weapon === 7 ? (st.rel > 0 ? ' · перезарядка' : ` · патронов ${st.mag ?? 30}`) : ''); $('mode').textContent = [st.tsT < 1 ? 'Замедление' : '', st.fly && !wui.fpv ? 'Свободная камера' : ''].filter(Boolean).join(' · '); $('powb').hidden = st.weapon !== 3; $('nch').textContent = st.nCharge > 0 ? `Заложено зарядов: ${st.nCharge} · взорвать: E` : ''; }
 // авторазрешение: держим 60 кадров, меняя число пикселей, а не физику
 st.auto = !qs.has('q'); st.res = 1; let okT = 0, badT = 0, ceil = 1.01;
 function autoRes(dt) {
@@ -208,7 +215,7 @@ function step(now) {
   cam.rotation.set(st.pitch + Math.sin(n * 1.9) * tr * .045, st.yaw + Math.sin(n * 2.3 + 2) * tr * .045, Math.sin(n * 1.7 + 4) * tr * .05, 'YXZ'); cam.updateMatrixWorld();
   vm.visible = !st.hideVm && (st.started || qs.has('test')); animGuns(dt); { wui.camera(dt, vm); wv.frame(xf.u.uMix.value, dt * st.ts, wui.fpv, cam); if (fN % 15 === 0) ui(); } const mx1 = xf.u.uMix.value; for (const c of cars.values()) { if (c.live) lerpX(c.g, c.a, c.b, mx1); if ((fN + c.g.id) % 8 === 0) { const d = c.g.position.distanceTo(cam.position); carLod(c.g, d > (c.g.userData.far ? 20 : 24)); } } if (crane && crane.g.visible) { lerpX(tmpO, crane.a, crane.b, mx1); crane.g.userData.ball(tmpO.position, tmpO.quaternion); } charges.lm.uniforms.on.value = now % 900 < 420 ? 1 : .22; charges.lm.uniforms.h.value = renderer.domElement.height;
   if (!st.started && !qs.has('test')) { const a = now * .00004 + 2.3, L = MAPS[mapN || 'city'].look; cam.position.set(L[0] + Math.cos(a) * L[3], 19, L[2] + Math.sin(a) * L[3]); cam.lookAt(L[0], L[1], L[2]); cam.updateMatrixWorld(); }
-  crowd.faces(dt * st.ts); crowd.update(xf.u.uMix.value, cam); if (st.warOn) wv.gear.update();
+  crowd.faces(dt * st.ts); crowd.update(xf.u.uMix.value, cam); guts.update(xf.u.uMix.value); if (st.warOn) wv.gear.update();
   fx.update(dt * st.ts); xf.upload();
   solid.cull(cam, xf); glass.cull(cam, xf); cam.getWorldDirection(dirV); ground.uT.value = st.simT; if (sky.follow(cam.position, dirV.x, dirV.z)) xf.moved = true;
   if (!st.noRender && xf.moved && fN % q.sh === 0 || fN < 5 || st.forceShadow) { renderer.shadowMap.needsUpdate = true; crowd.fresh = true; xf.moved = false; }
@@ -217,5 +224,5 @@ function step(now) {
   wui.frame(dt); cpu += (performance.now() - t0 - cpu) * .05;
   if (fN % 20 === 0) $('stat').textContent = `${(1000 / ema).toFixed(0)} FPS · физика ${(st.stats.ms || 0).toFixed(1)} мс · обломков ${st.stats.bodies || 0} (движется ${st.stats.awake || 0}) · элементов ${st.stats.statics || 0} · ${((post.info?.tris || 0) / 1e3) | 0} тыс. треуг. · ${post.w}×${post.h}`;
 }
-window.G = { wui, wv, begin: (m, d) => { pick = m; diff = d || diff; begin(); }, blood, crowd, people, decals, st, select, audio, cars, cam, fx, post, xf, solid, glass, send, renderer, scene, step, Q, setQuality, THREE, cpu: () => cpu };
+window.G = { guts, medkit, wui, wv, begin: (m, d) => { pick = m; diff = d || diff; begin(); }, blood, crowd, people, decals, st, select, audio, cars, cam, fx, post, xf, solid, glass, send, renderer, scene, step, Q, setQuality, THREE, cpu: () => cpu };
 setQuality(qk); st.ready = false; send({ t: 'init', cfg: { maxBodies: q.bodies, level: qs.get('level') || 'city', npc: npcOn ? +(qs.get('npc') ?? q.npc) : 0, war: qs.get('level') === 'war' && qs.has('war') ? { diff: qs.get('war') || 'normal' } : null }, people: pj, pbin: pb }); tex.photos((k) => { if (!st.ready) $('loadt').textContent = `Материалы: ${Math.round(k * 100)} %`; }).then(() => { st.photos = true; st.needRefl = true; xf.moved = true; if (st.ready) $('load').hidden = true; }, (e) => fail('Не загрузились материалы: ' + e.message)); requestAnimationFrame(frame);

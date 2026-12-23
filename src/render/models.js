@@ -1,5 +1,6 @@
 // Модели крана, зарядов и оружия от первого лица (вся геометрия процедурная).
 import * as THREE from 'three';
+import { plate } from './guns.js';
 import { forest } from '../shared/maps.js';
 import { HALF } from '../shared/ground.js';
 import { rifle, shotgun } from './guns.js';
@@ -34,6 +35,8 @@ export class Charges {
   }
 }
 export function chargeMesh() { const g = new THREE.Group(); g.add(box(.26, .16, .07, M.c4, [0, 0, .035]), box(.27, .03, .075, M.dark, [0, .04, .035]), box(.27, .03, .075, M.dark, [0, -.04, .035]), box(.09, .07, .03, M.dark, [0, 0, .08])); const led = new THREE.Mesh(new THREE.SphereGeometry(.011, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff3018 })); led.position.set(.02, .015, .1); g.add(led); g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); g.userData.led = led; return g; }
+// аптечка: зелёная сумка с белым крестом в левой руке, бинт в правой
+export function medMesh() { const g = new THREE.Group(), gr = std(0x2f7d46, .75), wh = std(0xf0eee6, .8), z = box(.24, .17, .085, gr); g.add(z, box(.245, .010, .09, std(0x1c4a2a, .7), [0, .03, 0]), box(.085, .026, .004, wh, [0, -.012, .044]), box(.026, .085, .004, wh, [0, -.012, .044]), box(.09, .016, .016, std(0x1c4a2a, .7), [0, .10, 0]), box(.014, .03, .016, std(0x1c4a2a, .7), [-.045, .092, 0]), box(.014, .03, .016, std(0x1c4a2a, .7), [.045, .092, 0]), arm([-.12, -.03, .02], [-.34, -.32, .34], [0, 0, 0], -1)); const r = new THREE.Group(); r.add(cyl(.028, .028, .06, wh, null, 0, 0, 24), cyl(.009, .009, .061, std(0xb9b5a8, .9), null, 0, 0, 12), box(.10, .058, .0015, wh, [.055, 0, .027]), arm([0, 0, .01], [.22, -.30, .32], [0, 0, 0])); r.position.set(.20, .02, .05); g.add(r); g.userData.roll = r; g.position.set(-.02, -.17, -.44); g.rotation.set(-.12, .1, 0); return g; }
 export function rocketMesh() { const g = new THREE.Group(); g.add(cyl(.045, .045, .5, M.olive, null, Math.PI / 2), cyl(.004, .06, .2, M.dark, [0, 0, .34], Math.PI / 2)); for (let i = 0; i < 4; i++) { const h = new THREE.Group(); h.rotation.z = i * Math.PI / 2; h.add(box(.004, .16, .12, M.steel, [0, .08, -.22])); g.add(h); } return g; }
 
 // кисть в перчатке, обхватившая рукоять вдоль Y, и рукав до локтя
@@ -67,7 +70,10 @@ export function viewModels(gd) {
   const K = new THREE.Group(); { const m = part('machete', 'body'); m.rotation.y = X; m.position.y = .12; K.add(m, arm([0, .0, 0], [.14, -.34, .30], [0, 0, 0])); K.position.set(.25, -.27, -.44); K.rotation.set(-.35, .1, -.28); }
   const R = new THREE.Group(); { const w = rifle(); R.add(w, arm([0, -.04, .09], [.17, -.34, .42], [.25, 0, 0]), arm([0, .012, -.235], [-.30, -.33, .18], [.1, .3, -1.15], -1)); R.userData.w = w; R.position.set(.135, -.165, -.40); R.rotation.set(.01, .035, 0); }
   const G = new THREE.Group(); { const w = shotgun(), a = arm([0, -.008, -.30], [-.30, -.35, .12], [.1, .3, -1.15], -1); w.userData.pump.add(a); G.add(w, arm([0, -.022, .125], [.17, -.34, .44], [.55, 0, 0])); G.userData.w = w; G.position.set(.135, -.16, -.40); G.rotation.set(.01, .035, 0); }
-  const all = [L, C, S, B, P1, P2, K, R, G]; all.forEach((g) => { g.userData.home = [g.position.clone(), g.rotation.clone()]; }); return all;
+  // нож: клинок вдоль y, спинка, долы, гарда и рукоять; рука держит его остриём вперёд
+  const N = new THREE.Group(); { const w = new THREE.Group(), bl = std(0xb4b8bc, .26, .95), ed = std(0xe6e9ec, .12, 1), dk = std(0x17181a, .7, .1), bd = [[-.013, .055], [-.013, .185], [-.006, .222], [.0155, .250], [.0145, .20], [.013, .055]], b1 = plate(bd, .0042, bl, .0012), e1 = plate([[-.0165, .058], [-.0165, .186], [-.008, .227], [.0155, .252], [-.004, .222], [-.0125, .185], [-.0125, .058]], .0014, ed, .0003); w.add(b1, e1); for (const x of [-.0024, .0024]) w.add(box(.0006, .105, .004, dk, [x, .125, .005])); for (let i = 0; i < 6; i++) w.add(box(.0044, .0045, .003, dk, [0, .066 + i * .0085, .0145]));
+    w.add(box(.013, .010, .058, std(0x8b8f93, .4, .9), [0, .052, 0]), plate([[-.013, -.062], [-.0155, -.03], [-.012, 0], [-.0155, .03], [-.013, .048], [.014, .048], [.016, .02], [.013, -.01], [.016, -.045], [.013, -.064]], .021, dk, .005), box(.015, .010, .030, std(0x8b8f93, .4, .9), [0, -.069, 0])); for (let i = 0; i < 7; i++) w.add(box(.0225, .002, .024, std(0x2c2e31, .9), [0, -.048 + i * .014, 0])); w.rotation.y = -.95; N.add(w); N.position.set(.17, -.185, -.40); N.rotation.set(-1.12, .16, -.10); const e = new THREE.Vector3(.12, -.27, .40).applyQuaternion(new THREE.Quaternion().setFromEuler(N.rotation).invert()); N.add(arm([0, -.008, 0], e.toArray(), [0, 0, 0])); }
+  const all = [L, C, S, B, P1, P2, K, R, G, N]; all.forEach((g) => { g.userData.home = [g.position.clone(), g.rotation.clone()]; }); return all;
 }
 
 // --- дальний город, чтобы горизонт не был пустым
