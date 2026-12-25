@@ -19,6 +19,7 @@ import { WarView } from './render/war.js';
 import { WarUI } from './ui/war.js';
 
 const $ = (i) => document.getElementById(i), qs = new URLSearchParams(location.search);
+const VER = '14';
 const Q = {
   low: { name: 'Низкое', px: 0.75, shadow: 1024, ao: false, bloom: true, msaa: 0, fxaa: true, fx: 0.45, bodies: 350, npc: 22, tex: 256, sh: 3 },
   mid: { name: 'Среднее', px: 1, shadow: 2048, ao: true, bloom: true, msaa: 2, fxaa: true, fx: 0.75, bodies: 600, npc: 34, tex: 1024, sh: 2 },
@@ -49,10 +50,14 @@ function hire() { worker?.terminate(); worker = new Worker(new URL('./sim/worker
 hire();
 const send = (m) => worker.postMessage(m), wui = new WarUI({ st, send, cam, view: wv, audio, crowd, play: () => play() });
 // Физический движок сломался: запускаем его заново с тем же уровнем, а не показываем чёрный экран
-function revive(why) {
+function revive(why, info, plain) {
+  report(info + '. ' + why); if (!plain) { localStorage_('plain', VER); boot.plain = true; } // дальше на этом компьютере работает обычный движок, без ускорения
   console.error('Физика перезапущена: ' + why); const t = performance.now(); while (deaths.length && t - deaths[0] > 120000) deaths.shift(); deaths.push(t); if (deaths.length > 3) return fail('Физика несколько раз остановилась. Обновите страницу и выберите в меню низкое качество. Причина: ' + why);
   $('loadt').textContent = 'Физика сбилась, строим город заново…'; $('load').hidden = false; st.ready = false; st.inflight = false; if (st.warOn && st.started && !st.ended) st.wantMap = true; st.revived = true; boot.cfg = { ...boot.cfg, maxBodies: q.bodies }; hire(); send({ t: 'init', ...boot });
 }
+function report(m) { m = `Версия ${VER}. ` + m.replace(/https?:\/\/[^\s)]*\//g, '').replace(/\s+/g, ' ').slice(0, 700); if (m.length > 5) { localStorage_('crash', m); showCrash(); } }
+function showCrash() { const m = localStorage_('crash'); $('crash').hidden = !m; $('crasht').textContent = m || ''; }
+$('ver').textContent = 'Версия ' + VER; showCrash();
 function fail(m) { $('load').hidden = false; $('loadt').textContent = m; console.error(m); }
 
 function applyMesh(o) {
@@ -71,8 +76,8 @@ function applySnap(o, now) {
 onSim = (ev) => {
   const o = ev.data, now = performance.now();
   if (o.t === 'skip') { st.inflight = false; return; }
-  if (o.t === 'dead') return revive(o.msg);
-  if (o.t === 'error') return fail('Ошибка симуляции: ' + o.msg);
+  if (o.t === 'dead') return revive(o.msg, o.info, o.plain);
+  if (o.t === 'error') { report(o.msg); return fail('Ошибка симуляции: ' + o.msg); }
   if (o.t === 'level') { Shards.rects = o.rects; Shards.soil = (x, z) => depthAt(ground.f, x, z); { const mp = MAPS[o.map]; Shards.road = (x, z) => nearRoad(mp, x, z); } solid.reset(); glass.reset(); xf.reset(); if (o.map !== mapN) setMap(o.map); else ground.reset(); solid.plan(o.o, 0); glass.plan(o.o, 1); ground.yards(o.rects); fx.clear(); applyMesh(o.o); loadProps(o.props); crowd.clear(); guts.clear(); st.kills = 0; npcEvents(o.o.events); st.a = [...o.spawn]; st.b = [...o.spawn]; wv.clear(); st.ended = false; st.warOn = o.map === 'war' && !!o.war; if (st.warOn) { wui.start(o); wui.show = diff === 'easy'; st.yaw = -Math.PI / 2; st.pitch = 0; } else { wui.stop(); wui.startSand(); } st.ready = true; st.inflight = false; xf.moved = true; $('load').hidden = !!st.photos; window.__ready = true; ui(); if (st.warOn && st.wantMap) { st.wantMap = false; st.started = true; document.body.classList.add('play'); wui.openMap(); } if (st.revived) { st.revived = false; wui.msg('Физика сбилась, поэтому город построен заново', 1); } return; }
   st.inflight = false; if (!o.n) return;
   st.snaps++; const gap = now - st.tSnap; st.snapInt += (Math.min(120, Math.max(o.n * 14, gap)) - st.snapInt) * 0.2;
@@ -233,4 +238,4 @@ function step(now) {
   if (fN % 20 === 0) $('stat').textContent = `${(1000 / ema).toFixed(0)} FPS · физика ${(st.stats.ms || 0).toFixed(1)} мс · обломков ${st.stats.bodies || 0} (движется ${st.stats.awake || 0}) · элементов ${st.stats.statics || 0} · ${((post.info?.tris || 0) / 1e3) | 0} тыс. треуг. · ${post.w}×${post.h}`;
 }
 window.G = { guts, medkit, wui, wv, begin: (m, d) => { pick = m; diff = d || diff; begin(); }, blood, crowd, people, decals, st, select, audio, cars, cam, fx, post, xf, solid, glass, send, renderer, scene, step, Q, setQuality, THREE, cpu: () => cpu };
-setQuality(qk); st.ready = false; boot = { cfg: { maxBodies: q.bodies, level: qs.get('level') || 'city', npc: npcOn ? +(qs.get('npc') ?? q.npc) : 0, war: qs.get('level') === 'war' && qs.has('war') ? { diff: qs.get('war') || 'normal' } : null }, people: pj, pbin: pb }; send({ t: 'init', ...boot }); tex.photos((k) => { if (!st.ready) $('loadt').textContent = `Материалы: ${Math.round(k * 100)} %`; }).then(() => { st.photos = true; st.needRefl = true; xf.moved = true; if (st.ready) $('load').hidden = true; }, (e) => fail('Не загрузились материалы: ' + e.message)); requestAnimationFrame(frame);
+setQuality(qk); st.ready = false; boot = { plain: localStorage_('plain') === VER || qs.has('plain'), cfg: { maxBodies: q.bodies, level: qs.get('level') || 'city', npc: npcOn ? +(qs.get('npc') ?? q.npc) : 0, war: qs.get('level') === 'war' && qs.has('war') ? { diff: qs.get('war') || 'normal' } : null }, people: pj, pbin: pb }; send({ t: 'init', ...boot }); tex.photos((k) => { if (!st.ready) $('loadt').textContent = `Материалы: ${Math.round(k * 100)} %`; }).then(() => { st.photos = true; st.needRefl = true; xf.moved = true; if (st.ready) $('load').hidden = true; }, (e) => fail('Не загрузились материалы: ' + e.message)); requestAnimationFrame(frame);

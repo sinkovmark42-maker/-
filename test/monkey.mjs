@@ -1,0 +1,16 @@
+// обезьяна за клавиатурой: случайные клавиши и мышь в настоящей странице, ищет сбой физики: node test/monkey.mjs [city|war] [зерно] [секунд] [адрес] [флаги движка]
+import { createRequire } from 'node:module'; let pw; for (const b of ['/opt/', process.execPath + '/../../lib/node_modules/']) try { pw = createRequire(b)('playwright'); break; } catch {}
+const [, , mode = 'city', seed = '1', sec = '60', url = 'http://localhost:8080/', js = ''] = process.argv, b = await pw.chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...(js ? ['--js-flags=' + js] : [])] }), pg = await b.newPage({ viewport: { width: 480, height: 270 } }), log = {}; pg.on('pageerror', (e) => { log['[page] ' + String(e.stack).slice(0, 300)] = 1; }); pg.on('console', (m) => { if (m.type() === 'error') { const t = m.text().replace(/https?:\/\/[^\s)]*\//g, '').slice(0, 900); if (Object.keys(log).length < 6) log[t] = (log[t] || 0) + 1; } });
+await pg.goto(url + '?test' + (mode === 'war' ? '&level=war&war=normal' : '')); await pg.waitForFunction('window.__ready', null, { timeout: 60000 });
+const r = await pg.evaluate(async ({ mode, seed, sec }) => {
+  let s = seed * 7919 + 1; const rnd = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648, pick = (a) => a[Math.floor(rnd() * a.length)], W = (ms) => new Promise((r) => setTimeout(r, ms)), key = (t, c) => dispatchEvent(new KeyboardEvent(t, { code: c, key: c })), M = (t, o) => dispatchEvent(new MouseEvent(t, { button: 0, ...o }));
+  G.st.noRender = true; G.st.locked = true; G.st.started = true; document.body.classList.add('play'); document.getElementById('menu').style.display = 'none'; if (mode === 'war') G.send({ t: 'war', c: 'start' }); const t0 = performance.now(), cnt = {}; let last = '';
+  while (performance.now() - t0 < sec * 1000) {
+    if (!document.getElementById('load').hidden && !/троим|атериал/.test(document.getElementById('loadt').textContent)) return { dead: document.getElementById('loadt').textContent, at: (performance.now() - t0) / 1000, last, cnt };
+    const mv = pick(['KeyW', 'KeyW', 'KeyA', 'KeyS', 'KeyD']); key('keydown', mv); if (rnd() < .5) key('keydown', 'ShiftLeft'); if (rnd() < .3) key('keydown', 'Space');
+    if (rnd() < .3) G.select(Math.floor(rnd() * 10)); M('mousemove', { movementX: rnd() * 400 - 200, movementY: rnd() * 120 - 60 }); if (rnd() < .3) G.st.pitch = rnd() * .6 - .4;
+    const u = rnd(), c = u < .03 ? 'KeyF' : u < .08 ? 'KeyT' : u < .09 ? 'KeyR' : u < .13 ? 'KeyQ' : u < .22 ? 'KeyE' : u < .25 ? 'KeyN' : u < .28 ? 'KeyG' : u < .3 ? 'KeyB' : u < .33 ? pick(['KeyZ', 'KeyX']) : ''; if (c) { key('keydown', c); key('keyup', c); last += c.slice(3); cnt[c] = (cnt[c] || 0) + 1; }
+    M('mousedown'); await W(60 + rnd() * 300); M('mouseup'); await W(rnd() * 120); for (const k of [mv, 'ShiftLeft', 'Space']) key('keyup', k); G.st.locked = true;
+  } return { ok: G.st.snaps, cnt, st: { b: G.st.stats.bodies, q: document.getElementById('qual').value, ms: +(G.st.stats.ms || 0).toFixed(1), rev: G.st.revived } };
+}, { mode, seed: +seed, sec: +sec });
+console.log(mode, seed, JSON.stringify(r).slice(0, 1500)); for (const k in log) console.log('×' + log[k], k); await b.close(); process.exit(r.dead ? 1 : 0);

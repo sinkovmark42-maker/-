@@ -1,5 +1,5 @@
 // слабый компьютер: часы идут в K раз быстрее, игрок бегает, стреляет и сбрасывает уровень. Ищет самую первую ошибку физики: node test/slow.mjs [city|war] [зерно] [K] [реальных секунд] [сбросов]
-import fs from 'node:fs'; import R from '@dimforge/rapier3d-simd-compat';
+import fs from 'node:fs'; const R = (await import(process.env.PLAIN ? '../vendor/rapier-plain.mjs' : '@dimforge/rapier3d-simd-compat')).default;
 const [, , mode = 'city', seed = '1', K = '5', lim = '50', resets = '1'] = process.argv, real = performance.now.bind(performance); performance.now = () => real() * +K;
 const { Game } = await import('../src/sim/game.js'), { People } = await import('../src/shared/people.js'); await R.init();
 const js = JSON.parse(fs.readFileSync('assets/people.json')), b = fs.readFileSync('assets/people.bin'), people = new People(js, b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
@@ -7,6 +7,7 @@ let s = +seed * 7919 + 1; const rnd = () => (s = (s * 1103515245 + 12345) % 2147
 let g, n = 0, bad = 0, bad2 = 0, game = 0, boom = 0; const t0 = real(), mem = () => (process.memoryUsage().arrayBuffers / 1e6 + process.memoryUsage().external / 1e6).toFixed(0), start = () => { g?.W.w.free(); g = new Game(R, cfg); g.W.flush(); };
 for (let k = 0; k <= +resets && !bad; k++) { start(); let yaw = 0, ts = 1, inp = { x: 0, z: -1 }; const end = t0 + (k + 1) * +lim * 1000 / (+resets + 1);
   for (let i = 0; real() < end; i++) {
+    if (globalThis.gc && i % +(process.env.GC || 10) === 0) { gc(); await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setImmediate(r)); } // уборка памяти между шагами, как в браузере
     if (i % 40 === 0) { yaw = rnd() * 6.28; inp = { x: pick([-1, 0, 1]), z: pick([-1, -1, 1]), run: rnd() < .6, jump: rnd() < .4 }; } if (i % 200 === 120) { inp.fly = true; inp.pos = [g.pp[0] + rnd() * 30 - 15, 6 + rnd() * 20, g.pp[2] + rnd() * 30 - 15]; } if (i % 90 === 45 && g.crane) { const t = g.crane.ball.translation(), a = rnd() * 6.28; g.queue.push({ t: 'melee', o: [t.x + Math.cos(a) * 2, t.y, t.z + Math.sin(a) * 2], d: [-Math.cos(a), 0, -Math.sin(a)] }); } if (i % 300 === 299) ts = pick([1, 1, .15]);
     if (i > 20 && i % 7 === 0) { const p = pick([-.5, -.2, 0, .1, .3]), d = [-Math.sin(yaw) * Math.cos(p), Math.sin(p), -Math.cos(yaw) * Math.cos(p)], o = [g.pp[0], g.pp[1] + .7, g.pp[2]], t = pick(['fire', 'fire', 'fire', 'melee', 'melee', 'shoot', 'slash', 'stab', 'place', 'place', 'detonate', 'ball', 'ball', 'boom']); if (t === 'boom') { const B = pick(g.game?.rects || g.rects || []); if (B && rnd() < .3) { const r = Array.isArray(B) ? B : B.r || [B.x0, B.x1, B.z0, B.z1]; if (r.every(Number.isFinite)) { boom++; g.queue.push({ t, p: [r[0] + rnd() * (r[1] - r[0]), 1.5, r[2] + rnd() * (r[3] - r[2])], d: [0, 0, 0], E: pick([110000, 6e5, 1.2e6]) }); } } } else g.queue.push({ t, o, d, k: t === 'ball' ? rnd() : Math.floor(rnd() * 3) }); }
     if (i % 900 === 600) g.queue.push({ t: 'war', c: 'drone', yaw });
