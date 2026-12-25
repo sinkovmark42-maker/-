@@ -19,8 +19,21 @@ function qrot(q, x, y, z) {
 }
 const qinv = (q) => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 
+// Обращение к удалённому телу навсегда ломает движок: внутри него остаётся захваченный объект, и падает каждый следующий шаг.
+// Поэтому удалённые тела и коллайдеры помечаются, а обращение к ним даёт обычную ошибку, которую можно пережить.
+function guard(R) {
+  if (R.RigidBody.prototype.guarded) return; R.RigidBody.prototype.guarded = true;
+  for (const [K, name] of [[R.RigidBody, 'телу'], [R.Collider, 'коллайдеру']]) for (const k of Object.getOwnPropertyNames(K.prototype)) {
+    const d = Object.getOwnPropertyDescriptor(K.prototype, k), f = d.value; if (typeof f !== 'function' || k === 'constructor' || k === 'isValid' || k === 'finalizeDeserialization') continue;
+    K.prototype[k] = function (a, b, c, e) { if (this.gone) throw new Error('обращение к удалённому ' + name + ': ' + k); return f.call(this, a, b, c, e); };
+  }
+  const W = R.World.prototype, rb = W.removeRigidBody, rc = W.removeCollider, rj = W.removeImpulseJoint;
+  W.removeRigidBody = function (b) { if (b.gone) return; const L = []; for (let i = 0, n = b.numColliders(); i < n; i++) L.push(b.collider(i)); rb.call(this, b); b.gone = true; for (const c of L) if (c) { c.gone = true; this.colliders.map.delete(c.handle); } };
+  W.removeCollider = function (c, w) { if (c.gone) return; rc.call(this, c, w); c.gone = true; };
+  W.removeImpulseJoint = function (j, w) { if (j.isValid()) rj.call(this, j, w); };
+}
 export class World {
-  constructor(R, opts = {}) { resetStress();
+  constructor(R, opts = {}) { resetStress(); guard(R);
     this.R = R; this.rnd = makeRng(opts.seed || 7);
     this.maxBodies = opts.maxBodies || 700;
     this.w = new R.World({ x: 0, y: -9.81, z: 0 }); this.w.mapNewSoftBodies = () => {}; // мягких тел нет, а без них движок зря перебирает все элементы города на каждом шаге
@@ -500,7 +513,7 @@ export class World {
       const { a, b } = h; let pt = null; if (h.npc) { this.onHit?.(h); continue; }
       const at = () => { if (pt) return pt; const c1 = this.w.getCollider(h.h1), c2 = this.w.getCollider(h.h2);
         if (c1 && c2) this.w.contactPair(c1, c2, (m) => { if (!pt && m.numSolverContacts() > 0) { const s = m.solverContactPoint(0); if (s) pt = [s.x, s.y, s.z]; } });
-        if (!pt) { const p = a && !a.dead ? a : b; if (p) pt = this.toWorld(this.xfOf(p), p.c); else { const t = (c1 || c2).translation(); pt = [t.x, t.y, t.z]; } } return pt; };
+        if (!pt) { const p = a && !a.dead ? a : b; if (p) pt = this.toWorld(this.xfOf(p), p.c); else { const c = c1 || c2, t = c ? c.translation() : { x: 0, y: -20, z: 0 }; pt = [t.x, t.y, t.z]; } } return pt; };
       if ((a && a.dead) || (b && b.dead)) continue;
       if (snd < 10 && h.v > 2 && h.E > 400) { snd++; const p = at(); this.events.push({ t: 'thud', p, E: h.E, m: (a && !a.body ? a : b || a)?.el.mat.id ?? 0, v: h.v }); }
       if (n > 9 || performance.now() > this.deadline) { if (snd >= 10) break; continue; }

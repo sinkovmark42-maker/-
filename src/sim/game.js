@@ -132,7 +132,7 @@ export class Game {
   melee(o, d) {
     const h = this.ray(o, d, 3.1), nh = this.crowd?.hit(o, d, h ? h.timeOfImpact : 3.1, .12); if (nh) { this.W.events.push({ t: 'flesh', p: nh.at, k: 1 }); this.crowd.smash(nh, d); return; } if (!h) return; const W = this.W, at = o.map((x, k) => x + d[k] * h.timeOfImpact), pc = W.byCol.get(h.collider.handle), pr = this.propByCol.get(h.collider.handle);
     W.events.push({ t: 'melee', p: at, m: pc ? pc.el.mat.id : pr ? 5 : 0, d });
-    if (pr) { this.dent(pr, at, 9000); pr.b.applyImpulseAtPoint({ x: d[0] * 900, y: d[1] * 900 + 200, z: d[2] * 900 }, { x: at[0], y: at[1], z: at[2] }, true); return; }
+    if (pr) { if (pr.ball) return; this.dent(pr, at, 9000); pr.b.applyImpulseAtPoint({ x: d[0] * 900, y: d[1] * 900 + 200, z: d[2] * 900 }, { x: at[0], y: at[1], z: at[2] }, true); return; }
     if (!pc) return; // земля
     const B = pc.body; W.strike(at, d, 950, { v: 4.5, dens: 0.75 });
     if (B && W.bodies.has(B)) { const j = Math.min(500, B.mass * 5); B.rb.applyImpulseAtPoint({ x: d[0] * j, y: d[1] * j, z: d[2] * j }, { x: at[0], y: at[1], z: at[2] }, true); }
@@ -218,7 +218,7 @@ export class Game {
     while (this.acc >= H * 0.999 && n < 2) {
       if (n && performance.now() - t0 > 11) { this.acc = 0; break; } // не успеваем — лучше замедлить мир, чем кадры
       this.acc -= H; n++; const d = H * ts;
-      for (const m of this.queue) this.cmd(m); this.queue.length = 0;
+      for (let m; (m = this.queue.shift());) this.cmd(m); // команда уходит из очереди до выполнения: ошибка в ней не повторится
       this.stepPlayer(H * Math.max(ts, .35)); this.stepRockets(d); this.stepExtra(d); this.W.step(d);
     }
     if (!n) return { n: 0 };
